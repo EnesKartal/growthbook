@@ -1,13 +1,6 @@
 import { Box, Flex, IconButton } from "@radix-ui/themes";
 import pick from "lodash/pick";
-import {
-  KeyboardEvent,
-  MouseEvent,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { KeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import {
   PiChartLine,
   PiArrowCounterClockwise,
@@ -22,6 +15,7 @@ import {
   DashboardVersionInterface,
 } from "shared/enterprise";
 import useApi from "@/hooks/useApi";
+import usePermissionsUtil from "@/hooks/usePermissionsUtils";
 import { useAuth } from "@/services/auth";
 import PageHead from "@/components/Layout/PageHead";
 import LoadingOverlay from "@/components/LoadingOverlay";
@@ -35,6 +29,7 @@ import Tooltip from "@/ui/Tooltip";
 import Text from "@/ui/Text";
 import DashboardEditor from "./DashboardEditor";
 import DashboardModal from "./DashboardModal";
+import { DashboardCommentsProvider } from "./DashboardComments";
 import DashboardDraftChanges from "./DashboardDraftChanges";
 import DashboardSnapshotProvider, {
   DashboardSnapshotContext,
@@ -140,6 +135,7 @@ export default function DashboardBuilderView({
   mutate: () => Promise<unknown> | void;
 }) {
   const { apiCall } = useAuth();
+  const permissionsUtil = usePermissionsUtil();
   // Off when the flag or AI was turned off after this draft was started.
   const assistantOn = useDashboardBuilderEnabled();
   const [railOpen, setRailOpen] = useState(true);
@@ -158,7 +154,7 @@ export default function DashboardBuilderView({
   const draft = draftData?.draft ?? null;
   const content = draft?.content ?? dashboard;
 
-  const { mode, datasourceName, loading, activeTurnItems, rail } =
+  const { mode, datasourceName, send, loading, activeTurnItems, rail } =
     useDashboardBuilderChat(dashboard.id, () => void mutateDraft());
 
   const buildingBlocks = activeTurnItems.flatMap((item) => {
@@ -191,21 +187,6 @@ export default function DashboardBuilderView({
   };
   const editDraft = (op: DashboardDraftOpInput) => draftCall("/ops", op);
 
-  // Replies link to a block as #block-<id>; scroll to it and flash it.
-  const showBlock = (e: MouseEvent<HTMLElement>) => {
-    const id = (e.target as HTMLElement)
-      .closest("a")
-      ?.getAttribute("href")
-      ?.match(/^#block-(.+)$/)?.[1];
-    if (!id) return;
-    e.preventDefault();
-    const el = document.querySelector(`[data-block-id="${CSS.escape(id)}"]`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.add(styles.highlight);
-    setTimeout(() => el.classList.remove(styles.highlight), 1500);
-  };
-
   if (draftLoading) return <LoadingOverlay />;
   // Without this a failed read would show an empty dashboard.
   if (draftError) {
@@ -218,7 +199,6 @@ export default function DashboardBuilderView({
 
   return (
     <Flex
-      onClick={showBlock}
       // Fills the page frame to its top, right and bottom edges so the rail sits flush.
       style={{
         height: "calc(100vh - var(--page-top-offset))",
@@ -402,47 +382,57 @@ export default function DashboardBuilderView({
         ) : null}
 
         {blockCount > 0 ? (
-          <DashboardSnapshotProvider
-            dashboard={{ ...dashboard, ...content }}
-            mutateDefinitions={mutateDraft}
+          <DashboardCommentsProvider
+            canComment={permissionsUtil.canAddComment(dashboard.projects ?? [])}
+            dashboardId={dashboard.id}
+            version={draft?.version ?? 1}
+            onSendToAI={(text) => {
+              setRailOpen(true);
+              send(text);
+            }}
           >
-            <RefreshBlockData stamp={String(draft?.dateUpdated ?? "")} />
-            <DashboardEditor
-              hideHeader
-              isTabActive
-              id={dashboard.id}
-              initialEditLevel={dashboard.editLevel}
-              ownerId={dashboard.userId}
-              initialShareLevel={dashboard.shareLevel}
-              dashboardOwnerId={dashboard.userId}
-              isGeneralDashboard={true}
-              isEditing={false}
-              title={content.title}
-              blocks={content.blocks}
-              globalControls={content.globalControls}
-              enableAutoUpdates={dashboard.enableAutoUpdates}
-              setBlock={undefined}
-              projects={dashboard.projects ?? []}
-              mutate={() => void mutateDraft()}
-              updateSchedule={dashboard.updateSchedule || undefined}
-              nextUpdate={dashboard.nextUpdate}
-              dashboardLastUpdated={dashboard.lastUpdated}
-              dashboardComparison={content.comparison}
-              onGlobalControlsChange={(globalControls) =>
-                editDraft({
-                  op: "set-settings",
-                  settings: { globalControls },
-                })
-              }
-              onDashboardComparisonChange={(comparison) =>
-                editDraft({
-                  op: "set-settings",
-                  // An absent comparison would be read as "leave it alone".
-                  settings: { comparison: comparison ?? { enabled: false } },
-                })
-              }
-            />
-          </DashboardSnapshotProvider>
+            <DashboardSnapshotProvider
+              dashboard={{ ...dashboard, ...content }}
+              mutateDefinitions={mutateDraft}
+            >
+              <RefreshBlockData stamp={String(draft?.dateUpdated ?? "")} />
+              <DashboardEditor
+                hideHeader
+                isTabActive
+                id={dashboard.id}
+                initialEditLevel={dashboard.editLevel}
+                ownerId={dashboard.userId}
+                initialShareLevel={dashboard.shareLevel}
+                dashboardOwnerId={dashboard.userId}
+                isGeneralDashboard={true}
+                isEditing={false}
+                title={content.title}
+                blocks={content.blocks}
+                globalControls={content.globalControls}
+                enableAutoUpdates={dashboard.enableAutoUpdates}
+                setBlock={undefined}
+                projects={dashboard.projects ?? []}
+                mutate={() => void mutateDraft()}
+                updateSchedule={dashboard.updateSchedule || undefined}
+                nextUpdate={dashboard.nextUpdate}
+                dashboardLastUpdated={dashboard.lastUpdated}
+                dashboardComparison={content.comparison}
+                onGlobalControlsChange={(globalControls) =>
+                  editDraft({
+                    op: "set-settings",
+                    settings: { globalControls },
+                  })
+                }
+                onDashboardComparisonChange={(comparison) =>
+                  editDraft({
+                    op: "set-settings",
+                    // An absent comparison would be read as "leave it alone".
+                    settings: { comparison: comparison ?? { enabled: false } },
+                  })
+                }
+              />
+            </DashboardSnapshotProvider>
+          </DashboardCommentsProvider>
         ) : buildingBlocks.length === 0 ? (
           <Flex
             direction="column"
