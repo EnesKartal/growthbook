@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   PiChartLine,
+  PiArrowCounterClockwise,
   PiCloudArrowUp,
   PiDatabase,
   PiPencilSimple,
@@ -34,6 +35,7 @@ import Tooltip from "@/ui/Tooltip";
 import Text from "@/ui/Text";
 import DashboardEditor from "./DashboardEditor";
 import DashboardModal from "./DashboardModal";
+import DashboardDraftChanges from "./DashboardDraftChanges";
 import DashboardSnapshotProvider, {
   DashboardSnapshotContext,
 } from "./DashboardSnapshotProvider";
@@ -142,6 +144,7 @@ export default function DashboardBuilderView({
   const assistantOn = useDashboardBuilderEnabled();
   const [railOpen, setRailOpen] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [note, setNote] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
 
   const {
@@ -262,7 +265,10 @@ export default function DashboardBuilderView({
               });
               seen = renamed.draft?.dateUpdated ?? seen;
             }
-            await post("/draft/publish", "POST", { dateUpdated: seen });
+            await post("/draft/publish", "POST", {
+              ...(note.trim() ? { note } : {}),
+              dateUpdated: seen,
+            });
             // After publishing: a draft is only readable by its owner, so a new owner would lock this out.
             await post(
               "",
@@ -278,7 +284,16 @@ export default function DashboardBuilderView({
             );
             await mutate();
           }}
-        />
+        >
+          {draft ? (
+            <DashboardDraftChanges
+              dashboard={dashboard}
+              draft={draft}
+              note={note}
+              setNote={setNote}
+            />
+          ) : null}
+        </DashboardModal>
       ) : null}
       <Box
         flexGrow="1"
@@ -345,6 +360,14 @@ export default function DashboardBuilderView({
               AI Assistant
             </Button>
           ) : null}
+          <Button
+            variant="outline"
+            icon={<PiArrowCounterClockwise />}
+            onClick={() => draftCall("/undo")}
+            disabled={loading || !draft?.undo?.length}
+          >
+            Undo
+          </Button>
           <Tooltip
             enabled={loading || blockCount === 0}
             content={
