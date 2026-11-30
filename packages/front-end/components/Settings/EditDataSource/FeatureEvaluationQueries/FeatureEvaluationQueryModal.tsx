@@ -757,7 +757,7 @@ export const FeatureEvaluationQueryModal = ({
                   key={idType}
                   label={idType}
                   kind="identifier"
-                  tooltip="Lets you filter evaluations by user and chart metrics for users who got the Feature Flag. If apps send this id in different attributes, combine them in the SQL, for example with COALESCE."
+                  tooltip="Lets you filter evaluations by user and chart metrics for users who got the Feature Flag."
                   value={userIdColumns[idType] || ""}
                   options={identifierOptions}
                   setValue={(v) =>
@@ -800,6 +800,12 @@ export const FeatureEvaluationQueryModal = ({
                 />
               ) : null}
             </ColumnMappingSection>
+            {identifierTypes.length ? (
+              <Text size="sm" color="text-mid">
+                If apps send an id in different attributes, combine them in the
+                SQL, for example with COALESCE.
+              </Text>
+            ) : null}
           </Flex>
         </Box>
       </Page>
