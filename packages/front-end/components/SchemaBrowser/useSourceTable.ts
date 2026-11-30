@@ -395,7 +395,8 @@ export function useSourceTable({
       if (error) throw new Error(error);
       handleColumnsDetected(cols, sql);
     } catch (e) {
-      setRefreshSqlError(e.message);
+      // A failure for SQL that has since changed no longer applies
+      if (sqlRef.current === sql) setRefreshSqlError(e.message);
     } finally {
       setRefreshingSqlColumns(false);
     }

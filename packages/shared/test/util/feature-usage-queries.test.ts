@@ -240,7 +240,11 @@ describe("JSON field identifiers", () => {
     ["bigquery", bigQueryDialect, "JSON_VALUE(e.attributes, '$.customerId')"],
     ["databricks", databricksDialect, "e.attributes:customerId"],
     ["mssql", mssqlDialect, "JSON_VALUE(e.attributes, '$.customerId')"],
-    ["mysql", mysqlDialect, "JSON_EXTRACT(e.attributes, '$.customerId')"],
+    [
+      "mysql",
+      mysqlDialect,
+      "JSON_UNQUOTE(JSON_EXTRACT(e.attributes, '$.customerId'))",
+    ],
     [
       "postgres",
       postgresDialect,

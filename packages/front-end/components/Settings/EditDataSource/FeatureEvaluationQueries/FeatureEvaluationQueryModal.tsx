@@ -188,7 +188,7 @@ function findDuplicateColumn(columns: unknown[]) {
   return mapped.find((c, i) => mapped.indexOf(c) !== i);
 }
 
-// The column each standard column and identifier type reads from
+// The column each standard column reads from
 function getSavedRoleColumns(query: FeatureUsageQuery): Record<string, string> {
   const mapping = query.columnMapping ?? {};
   return {
@@ -203,13 +203,18 @@ function getSavedRoleColumns(query: FeatureUsageQuery): Record<string, string> {
           !!query.columns?.some((c) => c.column === key),
       ).map(({ key, getColumn }) => [key, getColumn(query)]),
     ),
-    ...Object.fromEntries(
-      (query.userIdTypes ?? []).map((type) => [
-        type,
-        getFeatureUsageIdentifierColumn(query, type),
-      ]),
-    ),
   };
+}
+
+// The column each identifier type reads from. Kept apart from the standard
+// columns, since an identifier type can share a standard column's name.
+function getSavedIdColumns(query: FeatureUsageQuery): Record<string, string> {
+  return Object.fromEntries(
+    (query.userIdTypes ?? []).map((type) => [
+      type,
+      getFeatureUsageIdentifierColumn(query, type),
+    ]),
+  );
 }
 
 // Queries saved before detected columns were stored only tell us the columns
@@ -217,9 +222,13 @@ function getSavedRoleColumns(query: FeatureUsageQuery): Record<string, string> {
 function getSavedColumns(query: FeatureUsageQuery): DetectedColumn[] {
   if (query.columns?.length) return query.columns;
   const timestamp = getFeatureUsageTimestampColumn(query);
+  const mapping = query.columnMapping ?? {};
   const known = new Set([
     timestamp,
     getFeatureUsageFeatureKeyColumn(query),
+    ...OPTIONAL_ROLES.filter(({ key }) => !!mapping[MAPPING_KEYS[key]]).map(
+      ({ getColumn }) => getColumn(query),
+    ),
     ...(query.userIdTypes ?? []).map(
       (type) =>
         splitFeatureUsageJsonField(getFeatureUsageIdentifierColumn(query, type))
@@ -248,6 +257,9 @@ export const FeatureEvaluationQueryModal = ({
 
   const savedRoleColumns = featureUsageQuery
     ? getSavedRoleColumns(featureUsageQuery)
+    : {};
+  const savedIdColumns = featureUsageQuery
+    ? getSavedIdColumns(featureUsageQuery)
     : {};
   const savedUserIdTypes = featureUsageQuery?.userIdTypes ?? [];
 
@@ -278,7 +290,7 @@ export const FeatureEvaluationQueryModal = ({
   const [userIdColumns, setUserIdColumns] = useState<Record<string, string>>(
     () =>
       Object.fromEntries(
-        savedUserIdTypes.map((idType) => [idType, savedRoleColumns[idType]]),
+        savedUserIdTypes.map((idType) => [idType, savedIdColumns[idType]]),
       ),
   );
   const validateSql = useRef<(() => Promise<void>) | null>(null);
@@ -419,7 +431,7 @@ export const FeatureEvaluationQueryModal = ({
         ];
       }
       if (validColumn(identifierOptions, value)) return [t, null];
-      if (value === savedRoleColumns[t]) {
+      if (value === savedIdColumns[t]) {
         return [t, `Your query no longer returns "${value}". Select a column.`];
       }
       return [
@@ -446,7 +458,18 @@ export const FeatureEvaluationQueryModal = ({
         size="sm"
         action={
           withLink ? (
-            <Link href={`#${IDENTIFIER_TYPES_ANCHOR_ID}`} onClick={onCancel}>
+            <Link
+              href={`#${IDENTIFIER_TYPES_ANCHOR_ID}`}
+              onClick={(e) => {
+                // The section is on this page; a hash change would be read as
+                // a tab id
+                e.preventDefault();
+                onCancel();
+                document
+                  .getElementById(IDENTIFIER_TYPES_ANCHOR_ID)
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
               Add identifier types
             </Link>
           ) : undefined
@@ -512,7 +535,7 @@ export const FeatureEvaluationQueryModal = ({
           return {
             role: t,
             column:
-              column === savedRoleColumns[t] && !column.includes(".")
+              column === savedIdColumns[t] && !column.includes(".")
                 ? column
                 : "",
           };

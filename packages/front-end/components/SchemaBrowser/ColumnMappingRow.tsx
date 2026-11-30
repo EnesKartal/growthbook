@@ -119,8 +119,10 @@ export default function ColumnMappingRow({
   // A value being typed is only flagged once the user leaves the field
   const [touched, setTouched] = useState(false);
   const selected = validColumn(options, value);
-  // A saved value that isn't an option was typed in
-  const custom = !!customValue && (typing || (!!value && !selected));
+  // A saved JSON field path was typed in; a plain column the query no longer
+  // returns stays in the picker so another can be selected
+  const custom =
+    !!customValue && (typing || (!!value && !selected && value.includes(".")));
   // A dotted option is a field inside a JSON column; those are listed apart so
   // the real columns stay easy to find
   const fieldOptions = options.filter((c) => c.column.includes("."));
