@@ -63,7 +63,7 @@ import { FeatureEvaluationQueries } from "@/components/Settings/EditDataSource/F
 import {
   FEATURE_USAGE_ANCHOR_ID,
   IDENTIFIER_TYPES_ANCHOR_ID,
-} from "@/components/Settings/EditDataSource/FeatureEvaluationQueries/FeatureEvaluationQueryModal";
+} from "@/components/Settings/EditDataSource/anchorIds";
 import Heading from "@/ui/Heading";
 import Metadata from "@/ui/Metadata";
 import Text from "@/ui/Text";

@@ -53,11 +53,9 @@ import { DocLink } from "@/components/DocLink";
 import Callout from "@/ui/Callout";
 import Link from "@/ui/Link";
 import Text from "@/ui/Text";
+import { IDENTIFIER_TYPES_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
 
 const BODY_HEIGHT = "calc(93vh - 200px)";
-
-export const IDENTIFIER_TYPES_ANCHOR_ID = "identifier-types";
-export const FEATURE_USAGE_ANCHOR_ID = "feature-usage";
 
 // Text columns with these names usually hold the SDK's attributes as JSON
 const ATTRIBUTE_COLUMN_NAMES = [

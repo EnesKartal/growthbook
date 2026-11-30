@@ -25,7 +25,7 @@ import Callout from "@/ui/Callout";
 import Frame from "@/ui/Frame";
 import Link from "@/ui/Link";
 import EmptyState from "@/components/EmptyState";
-import { FEATURE_USAGE_ANCHOR_ID } from "@/components/Settings/EditDataSource/FeatureEvaluationQueries/FeatureEvaluationQueryModal";
+import { FEATURE_USAGE_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
 import ManagedWarehouseNoEventsCallout from "@/components/ManagedWarehouse/ManagedWarehouseNoEventsCallout";
 import Table, { TableBody, TableCell, TableHeader, TableRow } from "@/ui/Table";
 import Field from "@/components/Forms/Field";
@@ -278,15 +278,19 @@ export default function FeatureDiagnostics({
       {datasource &&
         !awaitingProvisioning &&
         !datasourceHasFeatureUsageQuery && (
-          <Callout status="info" mb="4">
+          <Callout
+            status="info"
+            mb="4"
+            action={
+              <Link
+                href={`/datasources/${datasource.id}#${FEATURE_USAGE_ANCHOR_ID}`}
+              >
+                Set up a feature usage query
+              </Link>
+            }
+          >
             Feature Evaluation Diagnostics needs a feature usage query on this
             Data Source.
-            <Link
-              href={`/datasources/${datasource.id}#${FEATURE_USAGE_ANCHOR_ID}`}
-              ml="2"
-            >
-              Set up a feature usage query
-            </Link>
           </Callout>
         )}
 

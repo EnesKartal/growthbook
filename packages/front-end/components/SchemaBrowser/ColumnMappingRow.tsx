@@ -160,6 +160,7 @@ export default function ColumnMappingRow({
                       <Link
                         onClick={() => {
                           setTyping(false);
+                          setTouched(false);
                           setValue("");
                         }}
                       >
@@ -228,6 +229,7 @@ export default function ColumnMappingRow({
                   onClick={() => {
                     setAdding(false);
                     setTyping(false);
+                    setTouched(false);
                     onRemove();
                   }}
                   aria-label={`Remove ${label}`}
