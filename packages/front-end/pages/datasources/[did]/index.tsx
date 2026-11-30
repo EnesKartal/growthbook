@@ -308,7 +308,8 @@ const DataSourcePage: FC = () => {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       setPendingAnchor(null);
     }
-  }, [pendingAnchor, tab]);
+    // The sections render once the Data Source loads; retry then.
+  }, [pendingAnchor, tab, loadingCurrentDataSource]);
 
   const combinedMetrics = useCombinedMetrics({});
   const metrics = combinedMetrics.filter((m) => m.datasource === did);
