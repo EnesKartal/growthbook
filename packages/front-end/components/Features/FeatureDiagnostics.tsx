@@ -1,13 +1,6 @@
 import { FeatureInterface } from "shared/types/feature";
 import { useState, useMemo } from "react";
-import { useForm } from "react-hook-form";
-import { OrganizationSettings } from "shared/types/organization";
-import { DataSourceInterfaceWithParams } from "shared/types/datasource";
-import {
-  isProjectListValidForProject,
-  isManagedWarehouseUnavailable,
-  getActiveFeatureUsageQuery,
-} from "shared/util";
+import { isManagedWarehouseUnavailable } from "shared/util";
 import { FeatureEvalDiagnosticsQueryResponseRows } from "shared/types/integrations";
 import { QueryStatistics } from "shared/types/query";
 import { Box, Flex } from "@radix-ui/themes";
@@ -15,8 +8,8 @@ import { getValidDate } from "shared/dates";
 import { format } from "date-fns";
 import { isNull } from "lodash";
 import Button from "@/ui/Button";
-import { useDefinitions } from "@/services/DefinitionsContext";
-import SelectField from "@/components/Forms/SelectField";
+import FeatureUsageSourcePickers from "@/components/Features/FeatureUsageSourcePickers";
+import useFeatureUsageSource from "@/components/Features/useFeatureUsageSource";
 import useOrgSettings from "@/hooks/useOrgSettings";
 import { useAuth } from "@/services/auth";
 import LinkButton from "@/ui/LinkButton";
@@ -51,93 +44,46 @@ const formatDisplayValue = (value: unknown): string => {
   }
 };
 
-function getDatasourceInitialFormValue(
-  datasources: DataSourceInterfaceWithParams[],
-  settings: OrganizationSettings,
-  project?: string,
-): { datasourceId: string } {
-  const validDatasources = datasources.filter((d) =>
-    isProjectListValidForProject(d.projects, project),
-  );
-
-  if (!validDatasources.length) return { datasourceId: "" };
-
-  // Default to the first datasource with a feature usage query or managed warehouse.
-  // If none found, fall back to the org default datasource.
-  const initialId =
-    validDatasources.find(
-      (d) =>
-        (d.type === "growthbook_clickhouse" &&
-          !isManagedWarehouseUnavailable(d)) ||
-        getActiveFeatureUsageQuery(d.settings?.queries?.featureUsage),
-    )?.id || settings.defaultDataSource;
-
-  const initialDatasource =
-    (initialId && validDatasources.find((d) => d.id === initialId)) ||
-    validDatasources[0];
-
-  return {
-    datasourceId: initialDatasource.id,
-  };
-}
-
 const columnField = (column: string) => `col:${column}`;
+
+/** Diagnostics rows, with the Data Source and environments they were run for. */
+export type FeatureDiagnosticsResults = {
+  source: string;
+  rows: Array<
+    FeatureEvalDiagnosticsQueryResponseRows[number] & { __rowKey: string }
+  >;
+};
 
 export default function FeatureDiagnostics({
   feature,
-  results,
-  setResults,
+  savedResults,
+  setSavedResults,
 }: {
   feature: FeatureInterface;
-  results: Array<
-    FeatureEvalDiagnosticsQueryResponseRows[number] & { __rowKey: string }
-  > | null;
-  setResults: (
-    results: Array<
-      FeatureEvalDiagnosticsQueryResponseRows[number] & { __rowKey: string }
-    > | null,
-  ) => void;
+  savedResults: FeatureDiagnosticsResults | null;
+  setSavedResults: (results: FeatureDiagnosticsResults | null) => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorSql, setErrorSql] = useState<string | null>(null);
 
-  const { datasources, getDatasourceById } = useDefinitions();
-  const settings = useOrgSettings();
   const { apiCall } = useAuth();
-
-  const validDatasources = useMemo(() => {
-    return datasources.filter((d) => {
-      if (!isProjectListValidForProject(d.projects, feature.project))
-        return false;
-      return true;
-    });
-  }, [datasources, feature.project]);
-
-  const form = useForm({
-    defaultValues: {
-      ...getDatasourceInitialFormValue(
-        validDatasources,
-        settings,
-        feature.project,
-      ),
-    },
-  });
-
-  const datasourceId = form.watch("datasourceId");
-  const datasource = datasourceId ? getDatasourceById(datasourceId) : null;
+  const settings = useOrgSettings();
+  const source = useFeatureUsageSource(feature);
+  const { projectDataSources, datasource, environments } = source;
+  // The choice is shared with Overview, so results for another choice are hidden
+  const sourceKey = JSON.stringify([datasource?.id, [...environments].sort()]);
+  const results = savedResults?.source === sourceKey ? savedResults.rows : null;
 
   const awaitingProvisioning = datasource
     ? isManagedWarehouseUnavailable(datasource)
     : false;
-
-  // Managed warehouse natively supports diagnostics via its feature_usage table.
-  // Event forwarder and regular datasources need a configured feature usage query.
-  const datasourceHasFeatureUsageQuery =
-    datasource &&
-    !awaitingProvisioning &&
-    (datasource.type === "growthbook_clickhouse" ||
-      !!getActiveFeatureUsageQuery(datasource.settings?.queries?.featureUsage));
+  const datasourceHasFeatureUsageQuery = !!datasource && !awaitingProvisioning;
+  // Where to set up a feature usage query when no Data Source has one
+  const setupDataSource = datasource
+    ? null
+    : (projectDataSources.find((d) => d.id === settings.defaultDataSource) ??
+      projectDataSources[0]);
 
   // Extract all unique keys from results
   const columns = useMemo(() => {
@@ -198,7 +144,8 @@ export default function FeatureDiagnostics({
           method: "POST",
           body: JSON.stringify({
             feature: feature.id,
-            datasourceId: form.watch("datasourceId"),
+            datasourceId: datasource?.id,
+            environments,
           }),
         },
         (responseData) => {
@@ -212,9 +159,9 @@ export default function FeatureDiagnostics({
           ...row,
           __rowKey: index.toString(),
         }));
-        setResults(rowsWithId);
+        setSavedResults({ source: sourceKey, rows: rowsWithId });
       } else {
-        setResults([]);
+        setSavedResults({ source: sourceKey, rows: [] });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -224,7 +171,7 @@ export default function FeatureDiagnostics({
   };
 
   // Empty State: Prompt user to set up a data source to view diagnostics for this feature
-  if (validDatasources.length === 0) {
+  if (projectDataSources.length === 0) {
     return (
       <Box className="contents container-fluid pagecontents">
         <EmptyState
@@ -246,53 +193,28 @@ export default function FeatureDiagnostics({
         you&apos;ve added.
       </p>
 
-      <Box width="400px">
-        <SelectField
-          size="legacy"
-          label="Select a Data Source"
-          labelClassName="font-weight-bold"
-          value={form.watch("datasourceId") ?? ""}
-          onChange={(newDatasource) => {
-            if (newDatasource !== form.watch("datasourceId")) {
-              setResults(null);
-              form.setValue("datasourceId", newDatasource);
-            }
-          }}
-          options={validDatasources.map((d) => {
-            const isDefaultDataSource = d.id === settings.defaultDataSource;
-            return {
-              value: d.id,
-              label: `${d.name}${
-                d.description ? ` — ${d.description}` : ""
-              }${isDefaultDataSource ? " (default)" : ""}`,
-            };
-          })}
-          className="portal-overflow-ellipsis"
-        />
-      </Box>
+      <FeatureUsageSourcePickers source={source} />
 
       {datasource && awaitingProvisioning && (
         <ManagedWarehouseNoEventsCallout />
       )}
 
-      {datasource &&
-        !awaitingProvisioning &&
-        !datasourceHasFeatureUsageQuery && (
-          <Callout
-            status="info"
-            mb="4"
-            action={
-              <Link
-                href={`/datasources/${datasource.id}#${FEATURE_USAGE_ANCHOR_ID}`}
-              >
-                Set up a feature usage query
-              </Link>
-            }
-          >
-            Feature Evaluation Diagnostics needs a feature usage query on this
-            Data Source.
-          </Callout>
-        )}
+      {setupDataSource && (
+        <Callout
+          status="info"
+          mb="4"
+          action={
+            <Link
+              href={`/datasources/${setupDataSource.id}#${FEATURE_USAGE_ANCHOR_ID}`}
+            >
+              Set up a feature usage query
+            </Link>
+          }
+        >
+          Feature Evaluation Diagnostics needs a feature usage query on a Data
+          Source.
+        </Callout>
+      )}
 
       {datasource && datasourceHasFeatureUsageQuery && (
         <Frame mt="4">

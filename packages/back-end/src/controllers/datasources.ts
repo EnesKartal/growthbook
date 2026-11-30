@@ -391,6 +391,7 @@ type PutDataSourceBody = {
   params?: DataSourceParams;
   settings?: DataSourceSettings;
   projects?: string[];
+  environments?: string[];
   // Untrusted; checked by parseAutoMetricsToCreate
   metricsToCreate?: unknown;
   eventForwarderConfig?: EventForwarderConfigDraft | null;
@@ -533,6 +534,7 @@ export async function putDataSource(
     params,
     settings,
     projects,
+    environments,
     metricsToCreate,
     eventForwarderConfig,
   } = req.body;
@@ -568,6 +570,7 @@ export async function putDataSource(
         params,
         settings,
         projects,
+        environments,
         eventForwarderConfig,
         ...("description" in req.body ? { description } : {}),
       });
@@ -1635,11 +1638,12 @@ export async function postFeatureEvalDiagnostics(
   req: AuthRequest<{
     feature: string;
     datasourceId: string;
+    environments?: string[];
   }>,
   res: Response,
 ) {
   const context = getContextFromReq(req);
-  const { feature, datasourceId } = req.body;
+  const { feature, datasourceId, environments } = req.body;
   const datasource = await getDataSourceById(context, datasourceId);
   if (!datasource) {
     res.status(404).json({
@@ -1662,6 +1666,7 @@ export async function postFeatureEvalDiagnostics(
     context,
     datasource,
     featureObj,
+    environments,
   );
 
   res.status(200).json({

@@ -13,6 +13,7 @@ import {
   verticaDialect,
 } from "../../src/dialects";
 import {
+  featureUsageQueryReturnsColumn,
   findFeatureUsageColumnsNeedingQuotes,
   getFeatureUsageIdentifierExpression,
   getFeatureUsageAttributesColumn,
@@ -290,5 +291,34 @@ describe("JSON field identifiers", () => {
     );
     expect(sql).toContain("e.attributes.customerId::Nullable(String)");
     expect(sql).toContain("JSONExtractString(e.attributes, 'customerId')");
+  });
+});
+
+describe("featureUsageQueryReturnsColumn", () => {
+  it("is true for a mapped column", () => {
+    expect(
+      featureUsageQueryReturnsColumn(
+        { columnMapping: { environmentColumn: "env" }, columns: [] },
+        "environment",
+      ),
+    ).toBe(true);
+  });
+
+  it("checks the stored columns for the standard name", () => {
+    const columns = [{ column: "Value", datatype: "string" as const }];
+    expect(featureUsageQueryReturnsColumn({ columns }, "value")).toBe(true);
+    expect(featureUsageQueryReturnsColumn({ columns }, "environment")).toBe(
+      false,
+    );
+  });
+
+  it("assumes the column is missing when none were stored", () => {
+    expect(featureUsageQueryReturnsColumn({}, "environment")).toBe(false);
+  });
+
+  it("is true for an Event Forwarder query, which stores no columns", () => {
+    expect(featureUsageQueryReturnsColumn({ managedBy: "api" }, "value")).toBe(
+      true,
+    );
   });
 });

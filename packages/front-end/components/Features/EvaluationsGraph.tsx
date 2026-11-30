@@ -1,0 +1,488 @@
+import { useMemo } from "react";
+import EChartsReact from "echarts-for-react";
+import { Box, Flex } from "@radix-ui/themes";
+import { FeatureInterface } from "shared/types/feature";
+import {
+  FeatureUsageRange,
+  FeatureUsageResultInterface,
+  FeatureUsageResultRow,
+  FEATURE_USAGE_OTHER_VALUE,
+} from "shared/validators";
+import { ago } from "shared/dates";
+import { isManagedWarehouseUnavailable } from "shared/util";
+import useApi from "@/hooks/useApi";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useAppearanceUITheme } from "@/services/AppearanceUIThemeProvider";
+import {
+  CHART_COLORS,
+  cssColorToHex,
+  getChartThemeColors,
+} from "@/components/DataViz/chart-theme";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  MoreMenuTrigger,
+} from "@/ui/DropdownMenu";
+import Frame from "@/ui/Frame";
+import Heading from "@/ui/Heading";
+import Text from "@/ui/Text";
+import Button from "@/ui/Button";
+import LinkButton from "@/ui/LinkButton";
+import Callout from "@/ui/Callout";
+import LoadingSpinner from "@/components/LoadingSpinner";
+import Tooltip from "@/ui/Tooltip";
+import ManagedWarehouseNoEventsCallout from "@/components/ManagedWarehouse/ManagedWarehouseNoEventsCallout";
+import { FEATURE_USAGE_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
+import useFeatureUsageSource from "./useFeatureUsageSource";
+import styles from "./EvaluationsGraph.module.scss";
+
+type ChartType = "bar" | "area";
+
+type FeatureUsageResponse = {
+  result: Pick<
+    FeatureUsageResultInterface,
+    "bucket" | "start" | "rows" | "dateUpdated" | "ranAt"
+  > | null;
+  error?: string;
+};
+
+const RANGE_LABELS: Record<FeatureUsageRange, string> = {
+  "1d": "Past day",
+  "7d": "Past week",
+  "30d": "Past 30 days",
+};
+
+const compactNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+// Values past this many are grouped as "Other values"
+const MAX_SERIES = 8;
+// An internal key, so a real value can't collide with the grouped series
+const OTHER = FEATURE_USAGE_OTHER_VALUE;
+const OTHER_LABEL = "Other values";
+
+function valueColor(value: string, index: number) {
+  if (value === "true") return cssColorToHex("var(--violet-9)");
+  if (value === "false") return cssColorToHex("var(--gray-7)");
+  if (value === OTHER) return cssColorToHex("var(--gray-8)");
+  return CHART_COLORS[index % CHART_COLORS.length];
+}
+
+/** Every hour or day from the start up to now, so empty buckets show as 0. */
+function getBuckets(start: Date, bucket: "hour" | "day"): string[] {
+  const step = bucket === "hour" ? 3600_000 : 86_400_000;
+  const buckets: string[] = [];
+  for (let t = start.getTime(); t <= Date.now(); t += step) {
+    buckets.push(new Date(t).toISOString());
+  }
+  return buckets;
+}
+
+function getSeries(rows: FeatureUsageResultRow[]) {
+  const totals = new Map<string, number>();
+  rows.forEach((r) =>
+    totals.set(r.value, (totals.get(r.value) ?? 0) + r.evaluations),
+  );
+  // The server may have grouped values already; only real values are ranked
+  const ranked = [...totals.entries()]
+    .filter(([v]) => v !== OTHER)
+    .sort((a, b) => b[1] - a[1])
+    .map(([v]) => v);
+  const shown =
+    ranked.length > MAX_SERIES ? ranked.slice(0, MAX_SERIES - 1) : ranked;
+  const counts = new Map<string, Map<string, number>>();
+  rows.forEach((r) => {
+    const value = shown.includes(r.value) ? r.value : OTHER;
+    const byTime = counts.get(value) ?? new Map<string, number>();
+    const t = new Date(r.t).toISOString();
+    byTime.set(t, (byTime.get(t) ?? 0) + r.evaluations);
+    counts.set(value, byTime);
+  });
+  return [...shown, ...(counts.has(OTHER) ? [OTHER] : [])].map((value, i) => ({
+    value,
+    label: value === OTHER ? OTHER_LABEL : value,
+    color: valueColor(value, i),
+    counts: counts.get(value) ?? new Map<string, number>(),
+  }));
+}
+
+type Series = ReturnType<typeof getSeries>;
+
+/** Rounds up to 1, 2, 2.5 or 5 times a power of 10, for the y-axis top. */
+function niceCeil(n: number): number {
+  const power = 10 ** Math.floor(Math.log10(n));
+  const step = [1, 2, 2.5, 5, 10].find((m) => m * power >= n) ?? 10;
+  return step * power;
+}
+
+function EvaluationsChart({
+  result,
+  series,
+  chartType,
+}: {
+  result: NonNullable<FeatureUsageResponse["result"]>;
+  series: Series;
+  chartType: ChartType;
+}) {
+  const { theme } = useAppearanceUITheme();
+  const { textColor, tooltipBackgroundColor } = getChartThemeColors(theme);
+  const axisLabelColor = cssColorToHex("var(--gray-11)");
+  const buckets = getBuckets(new Date(result.start), result.bucket);
+  const maxTotal = niceCeil(
+    Math.max(
+      1,
+      ...buckets.map((b) =>
+        series.reduce((sum, s) => sum + (s.counts.get(b) ?? 0), 0),
+      ),
+    ),
+  );
+  // Only the first, middle and last dates are labeled
+  const labeled = new Set([
+    0,
+    Math.floor(buckets.length / 2),
+    buckets.length - 1,
+  ]);
+  const formatBucket = (iso: string) => {
+    const d = new Date(iso);
+    return result.bucket === "hour"
+      ? d.toLocaleTimeString(undefined, { hour: "numeric" })
+      : d.toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        });
+  };
+
+  return (
+    <EChartsReact
+      key={`${theme}-${chartType}`}
+      notMerge
+      option={{
+        // Describes the chart to screen readers
+        aria: { enabled: true },
+        grid: { top: 6, right: 0, bottom: 20, left: 36 },
+        tooltip: {
+          appendTo: "body",
+          trigger: "axis",
+          backgroundColor: tooltipBackgroundColor,
+          textStyle: { color: textColor },
+          axisPointer: { type: chartType === "bar" ? "shadow" : "line" },
+        },
+        xAxis: {
+          type: "category",
+          data: buckets,
+          boundaryGap: chartType === "bar",
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: cssColorToHex("var(--gray-5)") } },
+          axisLabel: {
+            color: axisLabelColor,
+            fontSize: 11,
+            interval: (i: number) => labeled.has(i),
+            formatter: formatBucket,
+          },
+        },
+        // Just 0 and the busiest bucket
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: maxTotal,
+          interval: maxTotal,
+          splitLine: { show: false },
+          axisLabel: {
+            color: axisLabelColor,
+            fontSize: 11,
+            formatter: (v: number) => compactNumber.format(v),
+          },
+        },
+        series: series.map((s) => ({
+          name: s.label,
+          type: chartType === "bar" ? "bar" : "line",
+          stack: "evaluations",
+          ...(chartType === "area"
+            ? {
+                areaStyle: { opacity: 1 },
+                symbol: "none",
+                lineStyle: { width: 0 },
+              }
+            : { barCategoryGap: "10%" }),
+          itemStyle: { color: s.color },
+          data: buckets.map((b) => s.counts.get(b) ?? 0),
+        })),
+      }}
+      className={styles.chart}
+    />
+  );
+}
+
+// A gray stand-in for the chart, behind the setup prompt
+function GhostChart() {
+  const heights = [40, 55, 35, 70, 60, 80, 50, 65, 75, 45, 85, 60, 70, 55];
+  return (
+    <Flex align="end" gap="2" height="160px" aria-hidden>
+      {heights.map((h, i) => (
+        <Box
+          key={i}
+          flexGrow="1"
+          className={styles.ghostBar}
+          style={{ height: `${h}%` }}
+        />
+      ))}
+    </Flex>
+  );
+}
+
+function SetupPrompt({ setupHref }: { setupHref: string }) {
+  const [hidden, setHidden] = useLocalStorage(
+    "callout:feature-usage-setup",
+    false,
+  );
+  if (hidden) return null;
+
+  return (
+    <Frame>
+      <Box position="relative">
+        <GhostChart />
+        <Flex
+          position="absolute"
+          inset="0"
+          direction="column"
+          align="center"
+          justify="center"
+          gap="3"
+          p="4"
+        >
+          <Box p="4" className={styles.setupCard}>
+            <Text as="p" mb="3">
+              See how often this Feature Flag is served, by value. It needs a
+              feature usage query on your Data Source.
+            </Text>
+            <Flex gap="2" justify="center">
+              <LinkButton href={setupHref}>
+                Set up feature usage query
+              </LinkButton>
+              <Button variant="ghost" onClick={() => setHidden(true)}>
+                Hide
+              </Button>
+            </Flex>
+          </Box>
+        </Flex>
+      </Box>
+    </Frame>
+  );
+}
+
+/** How often the Feature Flag is served, by value, at the top of Overview. */
+export default function EvaluationsGraph({
+  feature,
+}: {
+  feature: Pick<FeatureInterface, "id" | "project">;
+}) {
+  const source = useFeatureUsageSource(feature);
+  const {
+    projectDataSources,
+    candidates,
+    datasource,
+    setDatasourceId,
+    environments,
+    setEnvironments,
+    canFilterEnvironments,
+    datasourceEnvironments,
+    environmentOptions,
+  } = source;
+  const [range, setRange] = useLocalStorage<FeatureUsageRange>(
+    "evaluations-graph-range",
+    "30d",
+  );
+  const [chartType, setChartType] = useLocalStorage<ChartType>(
+    "evaluations-graph-chart-type",
+    "bar",
+  );
+
+  const unavailable = datasource
+    ? isManagedWarehouseUnavailable(datasource)
+    : false;
+  const path = useMemo(() => {
+    if (!datasource) return "";
+    const params = new URLSearchParams({
+      datasourceId: datasource.id,
+      range,
+      environments: [...environments].sort().join(","),
+    });
+    return `/feature/${feature.id}/usage?${params.toString()}`;
+  }, [feature.id, datasource, range, environments]);
+
+  const { data, error } = useApi<FeatureUsageResponse>(path, {
+    shouldRun: () => !!datasource && !unavailable,
+  });
+
+  if (!datasource) {
+    const setupDataSource = projectDataSources[0];
+    return (
+      <SetupPrompt
+        setupHref={
+          setupDataSource
+            ? `/datasources/${setupDataSource.id}#${FEATURE_USAGE_ANCHOR_ID}`
+            : "/datasources"
+        }
+      />
+    );
+  }
+
+  const result = data?.result ?? null;
+  const series = result ? getSeries(result.rows) : [];
+  const total = result
+    ? result.rows.reduce((sum, r) => sum + r.evaluations, 0)
+    : null;
+  const headline = [
+    RANGE_LABELS[range],
+    ...(total !== null
+      ? [
+          `${compactNumber.format(total)} in ${
+            environments.length ? environments.join(", ") : "all environments"
+          }`,
+        ]
+      : []),
+  ].join(" · ");
+  const queryError = data?.error;
+
+  const menuItem = (label: string, on: boolean, pick: () => void) => (
+    <DropdownMenuItem key={label} onClick={pick}>
+      <Flex justify="between" gap="3" width="100%">
+        <span>{label}</span>
+        {on && <span aria-hidden>✓</span>}
+      </Flex>
+    </DropdownMenuItem>
+  );
+
+  return (
+    <Frame>
+      <Flex justify="between" align="center" gap="3" wrap="wrap" mb="2">
+        <Flex align="baseline" gap="4">
+          <Heading as="h2" size="md" mb="0">
+            Evaluations
+          </Heading>
+          <Tooltip
+            content={
+              result
+                ? `${datasource.name} · Updated ${ago(result.ranAt ?? result.dateUpdated)}`
+                : datasource.name
+            }
+          >
+            <span
+              tabIndex={0}
+              aria-label={`${headline}, from ${datasource.name}`}
+            >
+              <Text size="sm" color="text-mid">
+                {headline}
+              </Text>
+            </span>
+          </Tooltip>
+        </Flex>
+        <Flex align="center" gap="4" wrap="wrap">
+          {/* Top of the stack first, as the bars read */}
+          {[...series].reverse().map((s) => (
+            <Flex key={s.value} align="center" gap="2">
+              <Box
+                width="10px"
+                height="10px"
+                className={styles.swatch}
+                style={{ background: s.color }}
+              />
+              <Text size="sm" color="text-mid">
+                {s.label}
+              </Text>
+            </Flex>
+          ))}
+          <DropdownMenu
+            trigger={<MoreMenuTrigger size="sm" label="Chart options" />}
+            menuPlacement="end"
+            menuWidth={240}
+          >
+            <DropdownMenuLabel>Time range</DropdownMenuLabel>
+            {(Object.keys(RANGE_LABELS) as FeatureUsageRange[]).map((r) =>
+              menuItem(RANGE_LABELS[r], r === range, () => setRange(r)),
+            )}
+            {candidates.length > 1 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Data Source</DropdownMenuLabel>
+                {candidates.map((d) =>
+                  menuItem(d.name, d.id === datasource.id, () =>
+                    setDatasourceId(d.id),
+                  ),
+                )}
+              </>
+            )}
+            {canFilterEnvironments && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Environments</DropdownMenuLabel>
+                {menuItem(
+                  datasourceEnvironments.length
+                    ? `All (${datasourceEnvironments.join(", ")})`
+                    : "All Environments",
+                  !environments.length,
+                  () => setEnvironments([]),
+                )}
+                {/* Several can be picked on Diagnostics; shown so a choice is checked */}
+                {environments.length > 1 &&
+                  menuItem(environments.join(", "), true, () => undefined)}
+                {environmentOptions.map((e) =>
+                  menuItem(
+                    e,
+                    environments.length === 1 && environments[0] === e,
+                    () => setEnvironments([e]),
+                  ),
+                )}
+              </>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Chart type</DropdownMenuLabel>
+            {menuItem("Stacked bars", chartType === "bar", () =>
+              setChartType("bar"),
+            )}
+            {menuItem("Stacked area", chartType === "area", () =>
+              setChartType("area"),
+            )}
+          </DropdownMenu>
+        </Flex>
+      </Flex>
+
+      {unavailable ? (
+        <ManagedWarehouseNoEventsCallout />
+      ) : error && !data ? (
+        <Callout status="error">{error.message}</Callout>
+      ) : !data ? (
+        <Flex height="100px" align="center" justify="center">
+          <LoadingSpinner />
+        </Flex>
+      ) : (
+        <>
+          {queryError && (
+            <Callout status="error" mb="2">
+              {queryError}
+            </Callout>
+          )}
+          {data.result?.rows.length ? (
+            // Lets the chart shrink with the page instead of keeping its first width
+            <Box minWidth="0" overflow="hidden">
+              <EvaluationsChart
+                result={data.result}
+                series={series}
+                chartType={chartType}
+              />
+            </Box>
+          ) : data.result && !queryError ? (
+            <Flex height="120px" align="center" justify="center">
+              <Text color="text-mid">No evaluations in this time range.</Text>
+            </Flex>
+          ) : null}
+        </>
+      )}
+    </Frame>
+  );
+}

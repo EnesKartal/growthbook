@@ -1,4 +1,4 @@
-import { getValidDate } from "shared/dates";
+import { getValidDate, parseWarehouseDate } from "shared/dates";
 import {
   getActiveFeatureUsageQuery,
   getExposureQueryExperimentIdColumn,
@@ -133,6 +133,7 @@ import {
 } from "shared/types/fact-table";
 import {
   ExplorationConfig,
+  FeatureUsageResultRow,
   ResolvedExplorationPopulation,
 } from "shared/validators";
 import {
@@ -212,6 +213,10 @@ import {
   getFeatureEvalDiagnosticsQuery as getFeatureEvalDiagnosticsQueryFromSql,
   shapeFeatureEvalDiagnosticsRows,
 } from "back-end/src/integrations/sql/queries/feature-eval-diagnostics-query";
+import {
+  FeatureUsageGraphQueryParams,
+  getFeatureUsageGraphQuery as getFeatureUsageGraphQueryFromSql,
+} from "back-end/src/integrations/sql/queries/feature-usage-graph-query";
 import { getFilterColumnsClause } from "back-end/src/integrations/sql/clauses/filter-columns-clause";
 import { getFreeFormQuery } from "back-end/src/integrations/sql/queries/free-form-query";
 import { getIdentitiesCTE } from "back-end/src/integrations/sql/ctes/identities-cte";
@@ -1267,6 +1272,32 @@ export default abstract class SqlIntegration
       this.datasource,
       params,
     );
+  }
+
+  getFeatureUsageGraphQuery(params: FeatureUsageGraphQueryParams): string {
+    return getFeatureUsageGraphQueryFromSql(
+      this.getSqlDialect(),
+      this.datasource,
+      params,
+    );
+  }
+
+  public async runFeatureUsageGraphQuery(
+    query: string,
+  ): Promise<FeatureUsageResultRow[]> {
+    const { rows } = await this.runQuery(query, undefined, {
+      queryType: "featureUsageGraph",
+    });
+    return rows.map((row) => ({
+      t: parseWarehouseDate(row.t).toISOString(),
+      value:
+        row.value === null || row.value === undefined
+          ? ""
+          : typeof row.value === "object"
+            ? JSON.stringify(row.value)
+            : String(row.value),
+      evaluations: Number(row.evaluations) || 0,
+    }));
   }
 
   public async runUserExperimentExposuresQuery(
