@@ -63,45 +63,67 @@ export class FeatureUsageResultModel extends BaseClass {
   }
 
   /**
-   * Saves a run. A failed run keeps the last good rows and records the error,
-   * so it isn't retried until the cache time passes.
+   * Saves a run. A failed run keeps the last good rows if they came from the
+   * same query, and records the error and when it happened.
    */
   public async save(
     key: ResultKey,
     result:
-      | Pick<FeatureUsageResultInterface, "bucket" | "start" | "rows">
-      | {
-          bucket: FeatureUsageResultInterface["bucket"];
-          start: Date;
-          error: string;
-        },
+      | Pick<
+          FeatureUsageResultInterface,
+          "bucket" | "start" | "end" | "rows" | "queryHash"
+        >
+      | (Pick<
+          FeatureUsageResultInterface,
+          "bucket" | "start" | "end" | "queryHash"
+        > & { error: string }),
   ): Promise<FeatureUsageResultInterface> {
     const environments = [...key.environments].sort();
-    // A rerun with the same rows still counts as fresh
-    const update =
-      "error" in result
-        ? { ranAt: new Date(), error: result.error }
-        : { ...result, ranAt: new Date(), error: undefined };
     const existing = await this.getLatest(key);
+    const update = (saved: FeatureUsageResultInterface | null) =>
+      "error" in result
+        ? saved && saved.queryHash === result.queryHash
+          ? { error: result.error, failedAt: new Date() }
+          : {
+              ...result,
+              rows: [],
+              ranAt: undefined,
+              failedAt: new Date(),
+            }
+        : {
+            ...result,
+            ranAt: new Date(),
+            error: undefined,
+            failedAt: undefined,
+          };
     if (existing) {
-      return this._updateOne(existing, update);
+      return this._updateOne(existing, update(existing));
     }
-    const created = {
-      ...key,
-      environments,
-      environmentsKey: getEnvironmentsKey(environments),
-      bucket: result.bucket,
-      start: result.start,
-      rows: [],
-      ...update,
-    };
     try {
-      return await this._createOne(created);
+      return await this._createOne({
+        ...key,
+        ...result,
+        environments,
+        environmentsKey: getEnvironmentsKey(environments),
+        rows: "rows" in result ? result.rows : [],
+        ...("error" in result
+          ? { failedAt: new Date() }
+          : { ranAt: new Date() }),
+      });
     } catch (e) {
       // Another server saved the same key first
       const saved = await this.getLatest(key);
       if (!saved) throw e;
-      return this._updateOne(saved, update);
+      return this._updateOne(saved, update(saved));
     }
+  }
+
+  /** Deletes a Feature Flag's oldest results past the most recent `keep`. */
+  public async prune(feature: string, keep: number) {
+    const results = await this._find(
+      { feature },
+      { sort: { dateUpdated: -1 }, skip: keep, projection: { rows: 0 } },
+    );
+    await Promise.all(results.map((r) => this._deleteOne(r)));
   }
 }

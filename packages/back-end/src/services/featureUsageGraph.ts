@@ -1,12 +1,19 @@
+import { createHash } from "crypto";
 import { FeatureInterface } from "shared/types/feature";
 import { DataSourceInterface } from "shared/types/datasource";
 import {
+  ExplorationConfig,
   FeatureUsageRange,
   FeatureUsageResultInterface,
-  FeatureUsageResultRow,
-  FEATURE_USAGE_OTHER_VALUE,
 } from "shared/validators";
-import { formatQueryExecutionErrorForApi } from "shared/util";
+import {
+  calculateProductAnalyticsDateRange,
+  getDateGranularity,
+} from "shared/enterprise";
+import {
+  formatQueryExecutionErrorForApi,
+  getActiveFeatureUsageQuery,
+} from "shared/util";
 import { getSourceIntegrationObject } from "back-end/src/services/datasource";
 import { FEATURE_USAGE_CACHE_MINUTES } from "back-end/src/util/secrets";
 import { ReqContext } from "back-end/types/request";
@@ -16,116 +23,53 @@ import { ReqContext } from "back-end/types/request";
 // one query per cache period for each Feature Flag and set of options.
 const FEATURE_USAGE_CACHE_MS = FEATURE_USAGE_CACHE_MINUTES * 60 * 1000;
 
-const RANGES: Record<
-  FeatureUsageRange,
-  { days: number; bucket: "hour" | "day" }
-> = {
-  "1d": { days: 1, bucket: "hour" },
-  "7d": { days: 7, bucket: "day" },
-  "30d": { days: 30, bucket: "day" },
+// Error results are rerun sooner, so a fixed query shows up quickly
+const FEATURE_USAGE_ERROR_CACHE_MS = 5 * 60 * 1000;
+
+// Results kept per Feature Flag, across its Data Sources, ranges and
+// environment sets
+const MAX_RESULTS_PER_FEATURE = 20;
+
+// Product Analytics' date ranges: 24 hours back from now, or from UTC
+// midnight 6 or 29 days ago
+const DATE_RANGES: Record<FeatureUsageRange, ExplorationConfig["dateRange"]> = {
+  "1d": {
+    predefined: "customLookback",
+    lookbackValue: 24,
+    lookbackUnit: "hour",
+  },
+  "7d": { predefined: "last7Days" },
+  "30d": { predefined: "last30Days" },
 };
 
-/** Where a range starts: the hour 24 hours ago, or UTC midnight N-1 days ago. */
-export function getFeatureUsageRangeStart(
-  range: FeatureUsageRange,
-  now: Date = new Date(),
-): { start: Date; bucket: "hour" | "day" } {
-  const { days, bucket } = RANGES[range];
-  const start = new Date(now);
-  if (bucket === "hour") {
-    start.setUTCHours(start.getUTCHours() - 24, 0, 0, 0);
-  } else {
-    start.setUTCDate(start.getUTCDate() - (days - 1));
-    start.setUTCHours(0, 0, 0, 0);
-  }
-  return { start, bucket };
+/** The range's start and end, and its bucket size, as Product Analytics picks them. */
+export function getFeatureUsageDateRange(range: FeatureUsageRange): {
+  start: Date;
+  end: Date;
+  bucket: "hour" | "day";
+} {
+  const dateRange = calculateProductAnalyticsDateRange(DATE_RANGES[range]);
+  // Every range here is under 63 days, so this is hour or day
+  const bucket =
+    getDateGranularity("auto", dateRange) === "hour" ? "hour" : "day";
+  return { start: dateRange.startDate, end: dateRange.endDate, bucket };
 }
 
-const DAY_MS = 86_400_000;
-const DAY_SHIFT_MS = 13 * 3_600_000;
-
-/**
- * Moves each row to its UTC hour or day and merges rows that land in the same
- * bucket. A warehouse in another timezone truncates to its own midnight, which
- * wouldn't match the chart's UTC buckets.
- */
-export function toUtcBuckets(
-  rows: FeatureUsageResultRow[],
-  bucket: "hour" | "day",
-): FeatureUsageResultRow[] {
-  return mergeRows(
-    rows.map((row) => {
-      const d = new Date(row.t);
-      if (bucket === "day") {
-        // Local midnight is before the same date's UTC midnight east of UTC
-        // and after it west of UTC. Shifting by 13 hours before rounding down
-        // covers UTC-10 through UTC+13.
-        d.setTime(Math.floor((d.getTime() + DAY_SHIFT_MS) / DAY_MS) * DAY_MS);
-      } else {
-        d.setUTCMinutes(0, 0, 0);
-      }
-      return { ...row, t: d.toISOString() };
-    }),
+/** Changes when the Data Source's feature usage query or its mapping does. */
+export function getFeatureUsageQueryHash(datasource: DataSourceInterface) {
+  const query = getActiveFeatureUsageQuery(
+    datasource.settings?.queries?.featureUsage,
   );
-}
-
-/**
- * Drops rows outside the chart: before the range, like a west-of-UTC
- * warehouse's previous local day, or in the future, like events from a client
- * with a wrong clock. The current bucket can be slightly ahead of now east of
- * UTC, so one bucket past now is kept.
- */
-export function inRange(
-  rows: FeatureUsageResultRow[],
-  start: Date,
-  bucket: "hour" | "day",
-  now = new Date(),
-): FeatureUsageResultRow[] {
-  const step = bucket === "hour" ? 3_600_000 : DAY_MS;
-  const min = start.getTime();
-  const max = now.getTime() + step;
-  return rows.filter((r) => {
-    const t = new Date(r.t).getTime();
-    return t >= min && t <= max;
-  });
-}
-
-/** Adds up rows with the same time and value. */
-function mergeRows(rows: FeatureUsageResultRow[]): FeatureUsageResultRow[] {
-  const merged = new Map<string, FeatureUsageResultRow>();
-  rows.forEach((row) => {
-    const key = `${row.t}\u0000${row.value}`;
-    const existing = merged.get(key);
-    if (existing) existing.evaluations += row.evaluations;
-    else merged.set(key, { ...row });
-  });
-  return [...merged.values()];
-}
-
-// Values past the most common ones are saved as one "other" series
-const MAX_VALUES = 20;
-
-/** Keeps the most common values and merges the rest into one "other" value. */
-export function limitValues(
-  rows: FeatureUsageResultRow[],
-  max: number = MAX_VALUES,
-): FeatureUsageResultRow[] {
-  const totals = new Map<string, number>();
-  rows.forEach((r) =>
-    totals.set(r.value, (totals.get(r.value) ?? 0) + r.evaluations),
-  );
-  if (totals.size <= max) return rows;
-  const kept = new Set(
-    [...totals.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, max - 1)
-      .map(([v]) => v),
-  );
-  return mergeRows(
-    rows.map((r) =>
-      kept.has(r.value) ? r : { ...r, value: FEATURE_USAGE_OTHER_VALUE },
-    ),
-  );
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        datasource.type,
+        query?.query ?? null,
+        query?.columnMapping ?? null,
+        query?.columns ?? null,
+      ]),
+    )
+    .digest("hex");
 }
 
 // Viewers who load the same stale graph at once share one query. Per server:
@@ -135,7 +79,7 @@ const inFlight = new Map<string, Promise<FeatureUsageResultInterface>>();
 export type FeatureUsageGraphResponse = {
   result: Pick<
     FeatureUsageResultInterface,
-    "bucket" | "start" | "rows" | "dateUpdated" | "ranAt"
+    "bucket" | "start" | "end" | "rows" | "dateUpdated" | "ranAt"
   > | null;
   error?: string;
 };
@@ -159,10 +103,16 @@ export async function getFeatureUsageGraph(
     environments: options.environments,
     range: options.range,
   };
+  const queryHash = getFeatureUsageQueryHash(datasource);
   const saved = await context.models.featureUsageResults.getLatest(key);
-  const ranAt = saved ? (saved.ranAt ?? saved.dateUpdated) : null;
-  if (saved && ranAt && Date.now() - ranAt.getTime() < FEATURE_USAGE_CACHE_MS) {
-    return { result: saved, error: saved.error };
+  if (saved && saved.queryHash === queryHash) {
+    const lastRun = saved.error ? saved.failedAt : saved.ranAt;
+    const maxAge = saved.error
+      ? FEATURE_USAGE_ERROR_CACHE_MS
+      : FEATURE_USAGE_CACHE_MS;
+    if (lastRun && Date.now() - lastRun.getTime() < maxAge) {
+      return { result: saved, error: saved.error };
+    }
   }
 
   const integration = getSourceIntegrationObject(context, datasource);
@@ -188,27 +138,35 @@ export async function getFeatureUsageGraph(
   let run = inFlight.get(inFlightKey);
   if (!run) {
     run = (async () => {
-      const { start, bucket } = getFeatureUsageRangeStart(options.range);
+      const { start, end, bucket } = getFeatureUsageDateRange(options.range);
       try {
         const sql = getQuery({
           feature: feature.id,
           environments: options.environments,
           start,
+          end,
           bucket,
         });
-        const rows = limitValues(
-          inRange(toUtcBuckets(await runQuery(sql), bucket), start, bucket),
-        );
-        return await context.models.featureUsageResults.save(key, {
+        const rows = await runQuery(sql);
+        const result = await context.models.featureUsageResults.save(key, {
           bucket,
           start,
+          end,
+          queryHash,
           rows,
         });
+        await context.models.featureUsageResults.prune(
+          feature.id,
+          MAX_RESULTS_PER_FEATURE,
+        );
+        return result;
       } catch (e) {
         // Saved too, so a failing query isn't rerun on every view
         return context.models.featureUsageResults.save(key, {
           bucket,
           start,
+          end,
+          queryHash,
           error: formatQueryExecutionErrorForApi(e),
         });
       }

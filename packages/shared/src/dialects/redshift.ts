@@ -17,6 +17,7 @@ export const redshiftDialect: SqlDialect = {
     emitEscapeClause: true,
   }),
   concatStrings: (parts: string[]) => parts.join(" || "),
+  jsonToString: (col: string) => `JSON_SERIALIZE(${col})`,
   dateDiffMs: (startCol: string, endCol: string) =>
     `DATEDIFF(millisecond, ${startCol}, ${endCol})`,
   addIntervalSeconds: (col: string, sign: "+" | "-", amount: number) =>

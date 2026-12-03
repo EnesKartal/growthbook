@@ -116,7 +116,7 @@ export default function DataSourceEnvironmentBadges({
           </Tooltip>
         ) : (
           <Link
-            aria-label="Edit Environments"
+            aria-label="Edit environments"
             onClick={(e) => {
               e.preventDefault();
               onEdit();
@@ -231,7 +231,7 @@ export function DataSourceEnvironmentsLine({
                     }
                   }}
                 >
-                  Save
+                  Save environments
                 </Button>
               </Flex>
             </Flex>

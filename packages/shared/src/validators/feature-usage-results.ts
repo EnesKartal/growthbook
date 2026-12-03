@@ -8,7 +8,7 @@ export const featureUsageRangeValidator = z.enum(featureUsageRanges);
 export const FEATURE_USAGE_OTHER_VALUE = "\u0000other";
 
 export const featureUsageResultRowValidator = z.object({
-  /** Start of the hour or day, as an ISO date */
+  /** Start of the hour or day, as an ISO date in UTC */
   t: z.string(),
   value: z.string(),
   evaluations: z.number(),
@@ -27,12 +27,17 @@ export const featureUsageResultValidator = baseSchema.extend({
   environmentsKey: z.string(),
   range: featureUsageRangeValidator,
   bucket: z.enum(["hour", "day"]),
+  /** The first and last instants counted, from Product Analytics' date range */
   start: z.date(),
+  end: z.date().optional(),
   rows: z.array(featureUsageResultRowValidator),
-  /** When the query last ran; set on every run, even when the rows match */
+  /** A hash of the feature usage query and mapping the rows came from */
+  queryHash: z.string().optional(),
+  /** When the query last succeeded */
   ranAt: z.date().optional(),
   /** Set when the last run failed; the rows are then from the last success */
   error: z.string().optional(),
+  failedAt: z.date().optional(),
 });
 
 export type FeatureUsageRange = z.infer<typeof featureUsageRangeValidator>;

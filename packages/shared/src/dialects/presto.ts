@@ -39,6 +39,7 @@ export const prestoDialect: SqlDialect = {
     return isNumeric ? prestoDialect.castToFloat(raw) : raw;
   },
   jsonArray: trinoJsonArray,
+  jsonToString: (col: string) => `json_format(CAST(${col} AS JSON))`,
   hasCountDistinctHLL: () => true,
   hllAggregate: (col: string) => `APPROX_SET(${col})`,
   hllReaggregate: (col: string) => `MERGE(CAST(${col} AS HyperLogLog))`,

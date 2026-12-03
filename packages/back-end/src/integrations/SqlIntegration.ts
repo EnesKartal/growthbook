@@ -133,6 +133,7 @@ import {
 } from "shared/types/fact-table";
 import {
   ExplorationConfig,
+  FEATURE_USAGE_OTHER_VALUE,
   FeatureUsageResultRow,
   ResolvedExplorationPopulation,
 } from "shared/validators";
@@ -1288,16 +1289,25 @@ export default abstract class SqlIntegration
     const { rows } = await this.runQuery(query, undefined, {
       queryType: "featureUsageGraph",
     });
-    return rows.map((row) => ({
-      t: parseWarehouseDate(row.t).toISOString(),
-      value:
-        row.value === null || row.value === undefined
-          ? ""
-          : typeof row.value === "object"
-            ? JSON.stringify(row.value)
-            : String(row.value),
-      evaluations: Number(row.evaluations) || 0,
-    }));
+    return rows.flatMap((row) => {
+      const t = parseWarehouseDate(row.t);
+      // A timestamp the warehouse returns in a form that can't be read
+      if (isNaN(t.getTime())) return [];
+      return [
+        {
+          t: t.toISOString(),
+          value:
+            Number(row.is_other) === 1
+              ? FEATURE_USAGE_OTHER_VALUE
+              : row.value === null || row.value === undefined
+                ? ""
+                : typeof row.value === "object"
+                  ? JSON.stringify(row.value)
+                  : String(row.value),
+          evaluations: Number(row.evaluations) || 0,
+        },
+      ];
+    });
   }
 
   public async runUserExperimentExposuresQuery(

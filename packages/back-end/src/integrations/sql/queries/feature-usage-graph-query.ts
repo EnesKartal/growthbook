@@ -16,17 +16,83 @@ import { getEnvironmentFilterSql } from "./feature-eval-diagnostics-query";
 /** The value shown for every evaluation when the query has no value column. */
 export const FEATURE_USAGE_ALL_VALUES = "All evaluations";
 
-// A backstop for flags with many distinct values; the service keeps only the
-// most common values anyway. Newest buckets first, so a cut drops the oldest.
-const FEATURE_USAGE_ROW_LIMIT = 20000;
-const FEATURE_USAGE_ROW_ORDER = "ORDER BY t DESC, evaluations DESC";
+/** Values past this many are counted together, with `is_other` set. */
+export const FEATURE_USAGE_MAX_VALUES = 19;
 
 export type FeatureUsageGraphQueryParams = {
   feature: string;
   environments: string[];
   start: Date;
+  end: Date;
   bucket: "hour" | "day";
 };
+
+type CountsSource = {
+  /** SQL for the rows to count, used as a CTE */
+  sql: string;
+  timestampColumn: string;
+  featureKeyColumn: string;
+  /** A column or SQL expression, already a string; null when there's none */
+  valueExpr: string | null;
+  environmentColumn: string;
+  environments: string[];
+};
+
+/**
+ * Counts evaluations by bucket and value, keeping the most common values and
+ * counting the rest as one `is_other` row per bucket. Follows Product
+ * Analytics' date filter, `dateTrunc` buckets and top-values CTE.
+ */
+function getCountsSql(
+  dialect: SqlDialect,
+  source: CountsSource,
+  params: FeatureUsageGraphQueryParams,
+): string {
+  const t = dialect.dateTrunc(source.timestampColumn, params.bucket);
+  const filtered = `__filtered AS (
+      SELECT
+        ${t} AS t,
+        ${source.valueExpr ?? `'${FEATURE_USAGE_ALL_VALUES}'`} AS value
+      FROM __source
+      WHERE ${source.featureKeyColumn} = '${dialect.escapeStringLiteral(params.feature)}'
+        AND ${source.timestampColumn} >= ${dialect.toTimestamp(params.start)}
+        AND ${source.timestampColumn} <= ${dialect.toTimestamp(params.end)}${getEnvironmentFilterSql(dialect, source.environmentColumn, source.environments)}
+    )`;
+
+  if (!source.valueExpr) {
+    return `WITH __source AS (
+        ${source.sql}
+      ),
+      ${filtered}
+      SELECT t, value, 0 AS is_other, COUNT(*) AS evaluations
+      FROM __filtered
+      GROUP BY t, value`;
+  }
+
+  const isTop = `value IN (SELECT value FROM __topValues)`;
+  return `WITH __source AS (
+      ${source.sql}
+    ),
+    ${filtered},
+    __valueTotals AS (
+      SELECT value, COUNT(*) AS evaluations
+      FROM __filtered
+      GROUP BY value
+    ),
+    __topValues AS (
+      ${dialect.selectStarLimit("__valueTotals", FEATURE_USAGE_MAX_VALUES, "ORDER BY evaluations DESC")}
+    )
+    SELECT
+      t,
+      CASE WHEN ${isTop} THEN value ELSE NULL END AS value,
+      CASE WHEN ${isTop} THEN 0 ELSE 1 END AS is_other,
+      COUNT(*) AS evaluations
+    FROM __filtered
+    GROUP BY
+      t,
+      CASE WHEN ${isTop} THEN value ELSE NULL END,
+      CASE WHEN ${isTop} THEN 0 ELSE 1 END`;
+}
 
 /** Evaluations of one Feature Flag, counted by value per hour or day. */
 export function getFeatureUsageGraphQuery(
@@ -40,51 +106,45 @@ export function getFeatureUsageGraphQuery(
   if (!featureUsageQuery) {
     throw new Error("This Data Source has no feature usage query.");
   }
-  // Mapped names are checked on save to need no quoting
-  const timestampColumn = getFeatureUsageTimestampColumn(featureUsageQuery);
-  const featureKeyColumn = getFeatureUsageFeatureKeyColumn(featureUsageQuery);
-  // Without a value column, every evaluation counts as one series
-  const hasValue = featureUsageQueryReturnsColumn(featureUsageQuery, "value");
   const rawValueColumn = getFeatureUsageValueColumn(featureUsageQuery);
-  // Most warehouses can't group by a JSON column, so it's grouped as text
-  const valueColumn = !hasValue
-    ? `'${FEATURE_USAGE_ALL_VALUES}'`
-    : getFeatureUsageColumnType(featureUsageQuery, rawValueColumn) === "json"
-      ? dialect.jsonToString
-        ? dialect.jsonToString(rawValueColumn)
-        : dialect.castToString(rawValueColumn)
-      : rawValueColumn;
-  const environmentColumn = getFeatureUsageEnvironmentColumn(featureUsageQuery);
-  const environments = featureUsageQueryReturnsColumn(
+  const valueType = getFeatureUsageColumnType(
     featureUsageQuery,
-    "environment",
-  )
-    ? params.environments
-    : [];
-
-  const compiled = compileSqlTemplate(
-    featureUsageQuery.query,
-    { startDate: params.start },
-    dialect,
+    rawValueColumn,
   );
-  const bucket = dialect.dateTrunc(timestampColumn, params.bucket);
+  // Grouped as text, like Product Analytics' dimensions. Most warehouses can't
+  // group by JSON, and an unknown type is left as is.
+  const valueExpr = !featureUsageQueryReturnsColumn(featureUsageQuery, "value")
+    ? null
+    : valueType === "json" && dialect.jsonToString
+      ? dialect.jsonToString(rawValueColumn)
+      : valueType && valueType !== "string"
+        ? dialect.castToString(rawValueColumn)
+        : rawValueColumn;
 
   return format(
     `-- Feature Usage Graph Query
-      WITH __featureUsage AS (
-        ${compiled}
-      ),
-      __counts AS (
-        SELECT
-          ${bucket} AS t,
-          ${valueColumn} AS value,
-          COUNT(*) AS evaluations
-        FROM __featureUsage
-        WHERE ${featureKeyColumn} = '${dialect.escapeStringLiteral(params.feature)}'
-          AND ${timestampColumn} >= ${dialect.toTimestamp(params.start)}${getEnvironmentFilterSql(dialect, environmentColumn, environments)}
-        GROUP BY ${hasValue ? `${bucket}, ${valueColumn}` : bucket}
-      )
-      ${dialect.selectStarLimit("__counts", FEATURE_USAGE_ROW_LIMIT, FEATURE_USAGE_ROW_ORDER)}`,
+    ${getCountsSql(
+      dialect,
+      {
+        sql: compileSqlTemplate(
+          featureUsageQuery.query,
+          { startDate: params.start },
+          dialect,
+        ),
+        // Mapped names are checked on save to need no quoting
+        timestampColumn: getFeatureUsageTimestampColumn(featureUsageQuery),
+        featureKeyColumn: getFeatureUsageFeatureKeyColumn(featureUsageQuery),
+        valueExpr,
+        environmentColumn: getFeatureUsageEnvironmentColumn(featureUsageQuery),
+        environments: featureUsageQueryReturnsColumn(
+          featureUsageQuery,
+          "environment",
+        )
+          ? params.environments
+          : [],
+      },
+      params,
+    )}`,
     dialect.formatDialect,
   );
 }
@@ -94,16 +154,16 @@ export function getManagedWarehouseFeatureUsageGraphQuery(
   dialect: SqlDialect,
   params: FeatureUsageGraphQueryParams,
 ): string {
-  const bucket = dialect.dateTrunc("timestamp", params.bucket);
-  return `WITH __counts AS (
-      SELECT
-        ${bucket} AS t,
-        value,
-        COUNT(*) AS evaluations
-      FROM feature_usage
-      WHERE feature = '${dialect.escapeStringLiteral(params.feature)}'
-        AND timestamp >= ${dialect.toTimestamp(params.start)}${getEnvironmentFilterSql(dialect, "environment", params.environments)}
-      GROUP BY t, value
-    )
-    ${dialect.selectStarLimit("__counts", FEATURE_USAGE_ROW_LIMIT, FEATURE_USAGE_ROW_ORDER)}`;
+  return getCountsSql(
+    dialect,
+    {
+      sql: "SELECT * FROM feature_usage",
+      timestampColumn: "timestamp",
+      featureKeyColumn: "feature",
+      valueExpr: "value",
+      environmentColumn: "environment",
+      environments: params.environments,
+    },
+    params,
+  );
 }

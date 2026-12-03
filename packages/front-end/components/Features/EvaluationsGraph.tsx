@@ -8,10 +8,12 @@ import {
   FeatureUsageResultRow,
   FEATURE_USAGE_OTHER_VALUE,
 } from "shared/validators";
-import { ago } from "shared/dates";
+import { ago, datetime } from "shared/dates";
+import { enumerateProductAnalyticsDateBuckets } from "shared/enterprise";
 import { isManagedWarehouseUnavailable } from "shared/util";
 import useApi from "@/hooks/useApi";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import useOrgSettings from "@/hooks/useOrgSettings";
 import { useAppearanceUITheme } from "@/services/AppearanceUIThemeProvider";
 import {
   cssColorToHex,
@@ -35,6 +37,7 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import Tooltip from "@/ui/Tooltip";
 import ManagedWarehouseNoEventsCallout from "@/components/ManagedWarehouse/ManagedWarehouseNoEventsCallout";
 import { FEATURE_USAGE_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
+import { formatDateByGranularity } from "@/enterprise/components/ProductAnalytics/util";
 import useFeatureUsageSource from "./useFeatureUsageSource";
 import styles from "./EvaluationsGraph.module.scss";
 
@@ -43,7 +46,7 @@ type ChartType = "bar" | "area";
 type FeatureUsageResponse = {
   result: Pick<
     FeatureUsageResultInterface,
-    "bucket" | "start" | "rows" | "dateUpdated" | "ranAt"
+    "bucket" | "start" | "end" | "rows" | "dateUpdated" | "ranAt"
   > | null;
   error?: string;
 };
@@ -83,22 +86,23 @@ function valueColor(value: string, index: number) {
   return cssColorToHex(VALUE_COLORS[index % VALUE_COLORS.length]);
 }
 
-/**
- * Every hour or day from the start through the current one, so empty buckets
- * show as 0. A warehouse east of UTC starts its day before UTC midnight, so
- * the current bucket can be slightly ahead of now.
- */
-function getBuckets(start: Date, bucket: "hour" | "day"): string[] {
-  const step = bucket === "hour" ? 3600_000 : 86_400_000;
-  const end = Date.now() + step;
-  const buckets: string[] = [];
-  for (let t = start.getTime(); t < end; t += step) {
-    buckets.push(new Date(t).toISOString());
-  }
-  return buckets;
+// The UTC hour or day a time falls in, like Product Analytics' bucket keys
+function bucketKey(iso: string, bucket: "hour" | "day") {
+  return iso.slice(0, bucket === "hour" ? 13 : 10);
 }
 
-function getSeries(rows: FeatureUsageResultRow[]) {
+/** Every hour or day in the range, so empty buckets show as 0. */
+function getBuckets(
+  result: NonNullable<FeatureUsageResponse["result"]>,
+): string[] {
+  return enumerateProductAnalyticsDateBuckets({
+    resolvedGranularity: result.bucket,
+    rangeStart: new Date(result.start),
+    rangeEnd: new Date(result.end ?? result.dateUpdated),
+  });
+}
+
+function getSeries(rows: FeatureUsageResultRow[], bucket: "hour" | "day") {
   const totals = new Map<string, number>();
   rows.forEach((r) =>
     totals.set(r.value, (totals.get(r.value) ?? 0) + r.evaluations),
@@ -114,7 +118,7 @@ function getSeries(rows: FeatureUsageResultRow[]) {
   rows.forEach((r) => {
     const value = shown.includes(r.value) ? r.value : OTHER;
     const byTime = counts.get(value) ?? new Map<string, number>();
-    const t = new Date(r.t).toISOString();
+    const t = bucketKey(r.t, bucket);
     byTime.set(t, (byTime.get(t) ?? 0) + r.evaluations);
     counts.set(value, byTime);
   });
@@ -147,12 +151,13 @@ function EvaluationsChart({
   const { theme } = useAppearanceUITheme();
   const { textColor, tooltipBackgroundColor } = getChartThemeColors(theme);
   const axisLabelColor = cssColorToHex("var(--gray-11)");
-  const buckets = getBuckets(new Date(result.start), result.bucket);
+  const buckets = getBuckets(result);
+  const keys = buckets.map((b) => bucketKey(b, result.bucket));
   const maxTotal = niceCeil(
     Math.max(
       1,
-      ...buckets.map((b) =>
-        series.reduce((sum, s) => sum + (s.counts.get(b) ?? 0), 0),
+      ...keys.map((k) =>
+        series.reduce((sum, s) => sum + (s.counts.get(k) ?? 0), 0),
       ),
     ),
   );
@@ -162,16 +167,12 @@ function EvaluationsChart({
     Math.floor(buckets.length / 2),
     buckets.length - 1,
   ]);
-  const formatBucket = (iso: string) => {
-    const d = new Date(iso);
-    return result.bucket === "hour"
-      ? d.toLocaleTimeString(undefined, { hour: "numeric" })
-      : d.toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-          timeZone: "UTC",
-        });
-  };
+  // In UTC, like Product Analytics
+  const formatBucket = (iso: string) =>
+    formatDateByGranularity(new Date(iso), result.bucket, "utc", {
+      compact: true,
+      showYear: false,
+    });
 
   return (
     <EChartsReact
@@ -226,7 +227,7 @@ function EvaluationsChart({
               }
             : { barCategoryGap: "10%" }),
           itemStyle: { color: s.color },
-          data: buckets.map((b) => s.counts.get(b) ?? 0),
+          data: keys.map((k) => s.counts.get(k) ?? 0),
         })),
       }}
       className={styles.chart}
@@ -297,6 +298,7 @@ export default function EvaluationsGraph({
 }: {
   feature: Pick<FeatureInterface, "id" | "project">;
 }) {
+  const settings = useOrgSettings();
   const source = useFeatureUsageSource(feature);
   // Series colors read CSS variables, so a theme change has to re-render them
   useAppearanceUITheme();
@@ -338,7 +340,10 @@ export default function EvaluationsGraph({
   });
 
   if (!datasource) {
-    const setupDataSource = projectDataSources[0];
+    // Same choice as Diagnostics: the default Data Source when it's offered
+    const setupDataSource =
+      projectDataSources.find((d) => d.id === settings.defaultDataSource) ??
+      projectDataSources[0];
     return (
       <SetupPrompt
         setupHref={
@@ -351,7 +356,7 @@ export default function EvaluationsGraph({
   }
 
   const result = data?.result ?? null;
-  const series = result ? getSeries(result.rows) : [];
+  const series = result ? getSeries(result.rows, result.bucket) : [];
   const total = result
     ? result.rows.reduce((sum, r) => sum + r.evaluations, 0)
     : null;
@@ -385,8 +390,8 @@ export default function EvaluationsGraph({
           </Heading>
           <Tooltip
             content={
-              result
-                ? `${datasource.name} · Updated ${ago(result.ranAt ?? result.dateUpdated)}`
+              result?.ranAt
+                ? `${datasource.name} · Updated ${ago(result.ranAt)} (${datetime(result.ranAt)})`
                 : datasource.name
             }
           >
