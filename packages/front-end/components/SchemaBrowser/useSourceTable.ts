@@ -104,7 +104,9 @@ export function useSourceTable({
 
   // The SQL as it is now, so a refresh that finishes after an edit is ignored
   const sqlRef = useRef(sql);
-  sqlRef.current = sql;
+  useEffect(() => {
+    sqlRef.current = sql;
+  }, [sql]);
 
   const onColumnsChangedRef = useRef(onColumnsChanged);
   onColumnsChangedRef.current = onColumnsChanged;
