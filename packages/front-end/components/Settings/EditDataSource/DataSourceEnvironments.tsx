@@ -91,6 +91,9 @@ export default function DataSourceEnvironmentBadges({
 
   return (
     <Flex align="center" gap="1" wrap="wrap">
+      <Text size="sm" color="text-mid">
+        Environments:
+      </Text>
       {environments.length ? (
         environments.map((e) => (
           <Badge key={e} label={e} color="gray" variant="soft" />
@@ -182,7 +185,7 @@ export function DataSourceEnvironmentsLine({
           content={
             <Flex direction="column" gap="2" minWidth="220px">
               <Heading as="h4" size="xs" mb="0">
-                Environments stored in this Data Source
+                Environments Stored in This Data Source
               </Heading>
               <Text size="sm" color="text-mid">
                 Leave all unchecked for all environments.

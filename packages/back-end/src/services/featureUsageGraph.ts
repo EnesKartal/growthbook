@@ -41,10 +41,12 @@ export function getFeatureUsageRangeStart(
   return { start, bucket };
 }
 
+const DAY_MS = 86_400_000;
+
 /**
- * Rounds each row down to its UTC hour or day and merges rows that land in
- * the same bucket. A warehouse in another timezone can truncate to its own
- * midnight, which wouldn't match the chart's UTC buckets.
+ * Moves each row to its UTC hour or day and merges rows that land in the same
+ * bucket. A warehouse in another timezone truncates to its own midnight, which
+ * wouldn't match the chart's UTC buckets.
  */
 export function toUtcBuckets(
   rows: FeatureUsageResultRow[],
@@ -53,8 +55,13 @@ export function toUtcBuckets(
   return mergeRows(
     rows.map((row) => {
       const d = new Date(row.t);
-      if (bucket === "day") d.setUTCHours(0, 0, 0, 0);
-      else d.setUTCMinutes(0, 0, 0);
+      if (bucket === "day") {
+        // Local midnight is within 12 hours of the UTC midnight of the same
+        // date, before it east of UTC and after it west of UTC
+        d.setTime(Math.round(d.getTime() / DAY_MS) * DAY_MS);
+      } else {
+        d.setUTCMinutes(0, 0, 0);
+      }
       return { ...row, t: d.toISOString() };
     }),
   );

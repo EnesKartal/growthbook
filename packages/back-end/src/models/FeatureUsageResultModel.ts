@@ -16,7 +16,7 @@ const BaseClass = MakeModelClass({
         feature: 1,
         datasource: 1,
         range: 1,
-        environments: 1,
+        environmentsKey: 1,
       },
       unique: true,
     },
@@ -31,6 +31,9 @@ type ResultKey = {
   environments: string[];
   range: FeatureUsageRange;
 };
+
+const getEnvironmentsKey = (environments: string[]) =>
+  JSON.stringify([...environments].sort());
 
 // Access is checked by the caller against the Feature Flag and Data Source
 export class FeatureUsageResultModel extends BaseClass {
@@ -55,7 +58,7 @@ export class FeatureUsageResultModel extends BaseClass {
       feature: key.feature,
       datasource: key.datasource,
       range: key.range,
-      environments: [...key.environments].sort(),
+      environmentsKey: getEnvironmentsKey(key.environments),
     });
   }
 
@@ -86,6 +89,7 @@ export class FeatureUsageResultModel extends BaseClass {
     const created = {
       ...key,
       environments,
+      environmentsKey: getEnvironmentsKey(environments),
       bucket: result.bucket,
       start: result.start,
       rows: [],

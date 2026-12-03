@@ -148,7 +148,7 @@ describe("getManagedWarehouseFeatureUsageGraphQuery", () => {
 });
 
 describe("toUtcBuckets", () => {
-  it("rounds a warehouse's local midnight down to the UTC day and merges", () => {
+  it("moves a warehouse's local midnight west of UTC to the same UTC day and merges", () => {
     expect(
       toUtcBuckets(
         [
@@ -161,6 +161,18 @@ describe("toUtcBuckets", () => {
     ).toEqual([
       { t: "2026-11-02T00:00:00.000Z", value: "true", evaluations: 5 },
       { t: "2026-11-02T00:00:00.000Z", value: "false", evaluations: 1 },
+    ]);
+  });
+
+  it("moves a warehouse's local midnight east of UTC to the same UTC day", () => {
+    expect(
+      toUtcBuckets(
+        // Midnight Nov 3 in UTC+2
+        [{ t: "2026-11-02T22:00:00.000Z", value: "true", evaluations: 4 }],
+        "day",
+      ),
+    ).toEqual([
+      { t: "2026-11-03T00:00:00.000Z", value: "true", evaluations: 4 },
     ]);
   });
 

@@ -30,6 +30,7 @@ import Heading from "@/ui/Heading";
 import Text from "@/ui/Text";
 import Button from "@/ui/Button";
 import LinkButton from "@/ui/LinkButton";
+import Link from "@/ui/Link";
 import Callout from "@/ui/Callout";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import Tooltip from "@/ui/Tooltip";
@@ -477,8 +478,25 @@ export default function EvaluationsGraph({
               />
             </Box>
           ) : data.result && !queryError ? (
-            <Flex height="120px" align="center" justify="center">
-              <Text color="text-mid">No evaluations in this time range.</Text>
+            <Flex
+              height="120px"
+              direction="column"
+              align="center"
+              justify="center"
+              gap="1"
+            >
+              <Text color="text-mid">
+                No evaluations in{" "}
+                {environments.length
+                  ? environments.join(", ")
+                  : "any environment"}{" "}
+                in the {RANGE_LABELS[range].toLowerCase()}.
+              </Text>
+              {environments.length > 0 && (
+                <Link onClick={() => setEnvironments([])}>
+                  Show all environments
+                </Link>
+              )}
             </Flex>
           ) : null}
         </>

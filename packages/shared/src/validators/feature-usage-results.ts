@@ -20,6 +20,11 @@ export const featureUsageResultValidator = baseSchema.extend({
   datasource: z.string(),
   /** Sorted; empty means all environments */
   environments: z.array(z.string()),
+  /**
+   * The sorted environments as one JSON string, for the unique index.
+   * Mongo would apply a unique index on the array to each item instead.
+   */
+  environmentsKey: z.string(),
   range: featureUsageRangeValidator,
   bucket: z.enum(["hour", "day"]),
   start: z.date(),
