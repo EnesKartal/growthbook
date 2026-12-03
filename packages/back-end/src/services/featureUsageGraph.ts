@@ -42,6 +42,7 @@ export function getFeatureUsageRangeStart(
 }
 
 const DAY_MS = 86_400_000;
+const DAY_SHIFT_MS = 13 * 3_600_000;
 
 /**
  * Moves each row to its UTC hour or day and merges rows that land in the same
@@ -56,15 +57,37 @@ export function toUtcBuckets(
     rows.map((row) => {
       const d = new Date(row.t);
       if (bucket === "day") {
-        // Local midnight is within 12 hours of the UTC midnight of the same
-        // date, before it east of UTC and after it west of UTC
-        d.setTime(Math.round(d.getTime() / DAY_MS) * DAY_MS);
+        // Local midnight is before the same date's UTC midnight east of UTC
+        // and after it west of UTC. Shifting by 13 hours before rounding down
+        // covers UTC-10 through UTC+13.
+        d.setTime(Math.floor((d.getTime() + DAY_SHIFT_MS) / DAY_MS) * DAY_MS);
       } else {
         d.setUTCMinutes(0, 0, 0);
       }
       return { ...row, t: d.toISOString() };
     }),
   );
+}
+
+/**
+ * Drops rows outside the chart: before the range, like a west-of-UTC
+ * warehouse's previous local day, or in the future, like events from a client
+ * with a wrong clock. The current bucket can be slightly ahead of now east of
+ * UTC, so one bucket past now is kept.
+ */
+export function inRange(
+  rows: FeatureUsageResultRow[],
+  start: Date,
+  bucket: "hour" | "day",
+  now = new Date(),
+): FeatureUsageResultRow[] {
+  const step = bucket === "hour" ? 3_600_000 : DAY_MS;
+  const min = start.getTime();
+  const max = now.getTime() + step;
+  return rows.filter((r) => {
+    const t = new Date(r.t).getTime();
+    return t >= min && t <= max;
+  });
 }
 
 /** Adds up rows with the same time and value. */
@@ -173,7 +196,9 @@ export async function getFeatureUsageGraph(
           start,
           bucket,
         });
-        const rows = limitValues(toUtcBuckets(await runQuery(sql), bucket));
+        const rows = limitValues(
+          inRange(toUtcBuckets(await runQuery(sql), bucket), start, bucket),
+        );
         return await context.models.featureUsageResults.save(key, {
           bucket,
           start,

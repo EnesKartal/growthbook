@@ -7,6 +7,7 @@ import {
 } from "back-end/src/integrations/sql/queries/feature-usage-graph-query";
 import {
   getFeatureUsageRangeStart,
+  inRange,
   limitValues,
   toUtcBuckets,
 } from "back-end/src/services/featureUsageGraph";
@@ -176,6 +177,17 @@ describe("toUtcBuckets", () => {
     ]);
   });
 
+  it("moves Auckland's summer midnight (UTC+13) to the same UTC day", () => {
+    expect(
+      toUtcBuckets(
+        [{ t: "2026-11-02T11:00:00.000Z", value: "true", evaluations: 1 }],
+        "day",
+      ),
+    ).toEqual([
+      { t: "2026-11-03T00:00:00.000Z", value: "true", evaluations: 1 },
+    ]);
+  });
+
   it("rounds to the UTC hour for hourly buckets", () => {
     expect(
       toUtcBuckets(
@@ -265,5 +277,31 @@ describe("limitValues", () => {
       { t, value: "a", evaluations: 10 },
       { t, value: FEATURE_USAGE_OTHER_VALUE, evaluations: 3 },
     ]);
+  });
+});
+
+describe("inRange", () => {
+  const start = new Date("2026-11-01T00:00:00Z");
+  const row = (t: string) => ({ t, value: "true", evaluations: 1 });
+
+  it("drops rows before the start and far in the future", () => {
+    expect(
+      inRange(
+        [
+          row("2026-10-31T00:00:00.000Z"),
+          row("2026-11-01T00:00:00.000Z"),
+          row("2099-01-01T00:00:00.000Z"),
+        ],
+        start,
+        "day",
+        now,
+      ).map((r) => r.t),
+    ).toEqual(["2026-11-01T00:00:00.000Z"]);
+  });
+
+  it("keeps the current day when it's just ahead of now", () => {
+    expect(
+      inRange([row("2026-12-01T00:00:00.000Z")], start, "day", now),
+    ).toHaveLength(1);
   });
 });

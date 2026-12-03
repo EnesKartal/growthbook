@@ -14,7 +14,6 @@ import useApi from "@/hooks/useApi";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useAppearanceUITheme } from "@/services/AppearanceUIThemeProvider";
 import {
-  CHART_COLORS,
   cssColorToHex,
   getChartThemeColors,
 } from "@/components/DataViz/chart-theme";
@@ -66,18 +65,34 @@ const MAX_SERIES = 8;
 const OTHER = FEATURE_USAGE_OTHER_VALUE;
 const OTHER_LABEL = "Other values";
 
+// No green or red, which would read as good and bad; violet is for true
+const VALUE_COLORS = [
+  "var(--blue-9)",
+  "var(--cyan-9)",
+  "var(--amber-9)",
+  "var(--orange-9)",
+  "var(--pink-9)",
+  "var(--indigo-9)",
+  "var(--teal-9)",
+];
+
 function valueColor(value: string, index: number) {
   if (value === "true") return cssColorToHex("var(--violet-9)");
   if (value === "false") return cssColorToHex("var(--gray-7)");
   if (value === OTHER) return cssColorToHex("var(--gray-8)");
-  return CHART_COLORS[index % CHART_COLORS.length];
+  return cssColorToHex(VALUE_COLORS[index % VALUE_COLORS.length]);
 }
 
-/** Every hour or day from the start up to now, so empty buckets show as 0. */
+/**
+ * Every hour or day from the start through the current one, so empty buckets
+ * show as 0. A warehouse east of UTC starts its day before UTC midnight, so
+ * the current bucket can be slightly ahead of now.
+ */
 function getBuckets(start: Date, bucket: "hour" | "day"): string[] {
   const step = bucket === "hour" ? 3600_000 : 86_400_000;
+  const end = Date.now() + step;
   const buckets: string[] = [];
-  for (let t = start.getTime(); t <= Date.now(); t += step) {
+  for (let t = start.getTime(); t < end; t += step) {
     buckets.push(new Date(t).toISOString());
   }
   return buckets;
@@ -263,7 +278,7 @@ function SetupPrompt({ setupHref }: { setupHref: string }) {
             </Text>
             <Flex gap="2" justify="center">
               <LinkButton href={setupHref}>
-                Set up feature usage query
+                Set up a feature usage query
               </LinkButton>
               <Button variant="ghost" onClick={() => setHidden(true)}>
                 Hide
@@ -283,6 +298,8 @@ export default function EvaluationsGraph({
   feature: Pick<FeatureInterface, "id" | "project">;
 }) {
   const source = useFeatureUsageSource(feature);
+  // Series colors read CSS variables, so a theme change has to re-render them
+  useAppearanceUITheme();
   const {
     projectDataSources,
     candidates,
