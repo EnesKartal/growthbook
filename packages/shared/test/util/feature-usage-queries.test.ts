@@ -15,6 +15,7 @@ import {
 import {
   findFeatureUsageColumnsNeedingQuotes,
   getFeatureUsageIdentifierExpression,
+  getFeatureUsageIdentifierJsonField,
   getFeatureUsageAttributesColumn,
   getFeatureUsageJsonFieldError,
   getFeatureUsageFeatureKeyColumn,
@@ -290,5 +291,32 @@ describe("JSON field identifiers", () => {
     );
     expect(sql).toContain("e.attributes.customerId::Nullable(String)");
     expect(sql).toContain("JSONExtractString(e.attributes, 'customerId')");
+  });
+});
+
+describe("an identifier type with a dot in its own name", () => {
+  const query = { userIdTypes: ["user.id"] };
+
+  it("is a column, not a JSON field, when unmapped", () => {
+    expect(getFeatureUsageIdentifierJsonField(query, "user.id")).toBeNull();
+    expect(getFeatureUsageRequiredColumns(query)).toContain("user.id");
+  });
+
+  it("is a column when mapped to its own name", () => {
+    const mapped = {
+      userIdTypes: ["user.id"],
+      columnMapping: { userIdColumns: { "user.id": "user.id" } },
+    };
+    expect(getFeatureUsageIdentifierJsonField(mapped, "user.id")).toBeNull();
+    expect(getFeatureUsageJsonFieldError(mapped)).toBeNull();
+  });
+
+  it("is a JSON field when mapped to one", () => {
+    expect(
+      getFeatureUsageIdentifierJsonField(
+        { columnMapping: { userIdColumns: { user_id: "attributes.id" } } },
+        "user_id",
+      ),
+    ).toEqual({ root: "attributes", field: "id" });
   });
 });

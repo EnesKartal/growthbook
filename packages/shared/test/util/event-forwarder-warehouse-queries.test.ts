@@ -582,14 +582,56 @@ describe("feature usage query identifier columns", () => {
     );
   });
 
-  it("leaves identifier aliases unquoted on Snowflake", () => {
+  it("quotes identifier aliases in uppercase on Snowflake", () => {
     const sql = buildEventForwarderFeatureUsageQuerySql({
       sinkType: "snowflake",
       tableRef: "MY_DB.PUBLIC.FEATURE_USAGE",
       pairs,
       attributeSchema,
     });
-    expect(sql).toMatch(/ AS user_id\nFROM MY_DB\.PUBLIC\.FEATURE_USAGE/);
+    expect(sql).toMatch(/ AS "USER_ID"\nFROM MY_DB\.PUBLIC\.FEATURE_USAGE/);
+  });
+
+  it("quotes a reserved word alias on Snowflake", () => {
+    const sql = buildEventForwarderFeatureUsageQuerySql({
+      sinkType: "snowflake",
+      tableRef: "MY_DB.PUBLIC.FEATURE_USAGE",
+      pairs: [
+        {
+          attribute: "account",
+          userIdType: { userIdType: "account", managedBy: "api" as const },
+        },
+      ],
+      attributeSchema: [
+        {
+          property: "account",
+          datatype: "string" as const,
+          hashAttribute: true,
+        },
+      ],
+    });
+    expect(sql).toMatch(/ AS "ACCOUNT"\nFROM/);
+  });
+
+  it("uppercases only a-z in a Snowflake alias", () => {
+    const sql = buildEventForwarderFeatureUsageQuerySql({
+      sinkType: "snowflake",
+      tableRef: "T",
+      pairs: [
+        {
+          attribute: "straße",
+          userIdType: { userIdType: "straße", managedBy: "api" as const },
+        },
+      ],
+      attributeSchema: [
+        {
+          property: "straße",
+          datatype: "string" as const,
+          hashAttribute: true,
+        },
+      ],
+    });
+    expect(sql).toMatch(/ AS "STRAßE"\nFROM/);
   });
 
   it("quotes an identifier alias Snowflake can't read unquoted", () => {
@@ -610,7 +652,7 @@ describe("feature usage query identifier columns", () => {
         },
       ],
     });
-    expect(sql).toMatch(/ AS "user-id"\nFROM MY_DB\.PUBLIC\.FEATURE_USAGE/);
+    expect(sql).toMatch(/ AS "USER-ID"\nFROM MY_DB\.PUBLIC\.FEATURE_USAGE/);
   });
 
   it("declares the identifier types on the managed query", () => {

@@ -4,8 +4,8 @@ import { PiArrowClockwise } from "react-icons/pi";
 import type { SourceTable } from "@/components/SchemaBrowser/useSourceTable";
 import Button from "@/ui/Button";
 import Callout from "@/ui/Callout";
+import Heading from "@/ui/Heading";
 import Table, { TableBody } from "@/ui/Table";
-import Text from "@/ui/Text";
 import UITooltip from "@/ui/Tooltip";
 
 export default function ColumnMappingSection({
@@ -33,15 +33,19 @@ export default function ColumnMappingSection({
   return (
     <Box>
       <Flex align="center" justify="between" mb="2">
-        <Text as="div" weight="semibold">
-          Column mapping
-        </Text>
+        <Heading as="h4" size="sm">
+          Column Mapping
+        </Heading>
         {canRefresh ? (
           <UITooltip
-            content="You don't have permission to run test queries"
-            enabled={!canRunQueries}
+            content={
+              canRunQueries
+                ? "Write a query first"
+                : "You don't have permission to run test queries"
+            }
+            enabled={!canRunQueries || !source.querySql}
           >
-            <span style={{ display: "inline-flex" }}>
+            <Flex as="span" display="inline-flex">
               <Button
                 size="sm"
                 variant="ghost"
@@ -52,7 +56,7 @@ export default function ColumnMappingSection({
               >
                 Refresh columns
               </Button>
-            </span>
+            </Flex>
           </UITooltip>
         ) : null}
       </Flex>
