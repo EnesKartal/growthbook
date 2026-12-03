@@ -525,7 +525,10 @@ export const FeatureEvaluationQueryModal = ({
       feature_key: featureKeyColumn,
       ...optionalColumns,
     }) &&
-    identifierTypes.every((t) => mappedUserIdTypes.includes(t)) &&
+    // A loose match, like userId for user_id, still needs the user to confirm
+    identifierTypes.every(
+      (t) => mappedUserIdTypes.includes(t) && userIdColumns[t] === t,
+    ) &&
     !columnsNeedingQuotes.length &&
     !findDuplicateColumn([
       timestampColumn,
