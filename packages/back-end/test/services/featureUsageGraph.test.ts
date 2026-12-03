@@ -2,6 +2,7 @@ import {
   bigQueryDialect,
   clickHouseDialect,
   mssqlDialect,
+  postgresDialect,
 } from "shared/dialects";
 import { DataSourceInterface } from "shared/types/datasource";
 import {
@@ -133,6 +134,25 @@ describe("getFeatureUsageGraphQuery", () => {
     );
     expect(upperSql).toMatch(/TO_JSON_STRING\(Value\) AS v\b/);
     expect(upperSql).toMatch(/Environment IN \('production'\)/);
+  });
+
+  it("quotes a stored mixed-case name where unquoted names fold to lowercase", () => {
+    const pgSql = getFeatureUsageGraphQuery(
+      postgresDialect,
+      bigQueryDatasource({
+        queries: {
+          featureUsage: [
+            {
+              id: "fuq",
+              query: 'SELECT x AS "Value" FROM evals',
+              columns: [{ column: "Value", datatype: "json" }],
+            },
+          ],
+        },
+      }),
+      { feature: "f", environments: [], ...range, bucket: "day" },
+    );
+    expect(pgSql).toMatch(/"Value"/);
   });
 
   it("casts a non-string value column to text", () => {

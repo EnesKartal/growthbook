@@ -160,6 +160,8 @@ export function DataSourceEnvironmentsLine({
   // The caller's copy of the Data Source may not refresh after a save
   const [saved, setSaved] = useState<string[] | null>(null);
   const current = saved ?? datasource.environments ?? [];
+  // The saved list the unsaved choices started from
+  const [draftBase, setDraftBase] = useState<string[]>(current);
 
   const environments = getDataSourceEnvironments({
     ...datasource,
@@ -180,10 +182,16 @@ export function DataSourceEnvironmentsLine({
           onOpenChange={(o) => {
             setOpen(o);
             if (o) {
-              // Keeps what was checked before an accidental close. Deleted
-              // environments are dropped, or the save would be rejected.
+              // Keeps what was checked before an accidental close, unless the
+              // saved list changed since. Deleted environments are dropped,
+              // or the save would be rejected.
+              const changed =
+                JSON.stringify(draftBase) !== JSON.stringify(current);
+              if (changed) setDraftBase(current);
               setSelected((prev) =>
-                prev.filter((id) => orgEnvironments.some((e) => e.id === id)),
+                (changed ? current : prev).filter((id) =>
+                  orgEnvironments.some((e) => e.id === id),
+                ),
               );
               setError(null);
             }
@@ -225,6 +233,7 @@ export function DataSourceEnvironmentsLine({
                         body: JSON.stringify({ environments: selected }),
                       });
                       setSaved(selected);
+                      setDraftBase(selected);
                       // Also the Data Source page's own copy, which drives its header
                       await Promise.all([
                         mutateDefinitions(),

@@ -115,13 +115,19 @@ export function getFeatureUsageGraphQuery(
   const rawValueColumn = getFeatureUsageReturnedColumn(
     featureUsageQuery,
     "value",
+    dialect,
   );
   const environmentColumn = getFeatureUsageReturnedColumn(
     featureUsageQuery,
     "environment",
+    dialect,
   );
   const valueType = rawValueColumn
-    ? getFeatureUsageColumnType(featureUsageQuery, rawValueColumn)
+    ? // Looked up by the stored name, before any quoting
+      getFeatureUsageColumnType(
+        featureUsageQuery,
+        getFeatureUsageReturnedColumn(featureUsageQuery, "value") ?? "",
+      )
     : undefined;
   const valueExpr = !rawValueColumn
     ? null

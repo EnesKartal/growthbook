@@ -3,6 +3,7 @@ import type {
   FeatureUsageQueryColumnMapping,
 } from "shared/types/datasource";
 import type { SqlDialect, UnquotedIdentifierFold } from "shared/types/sql";
+import { quoteIdentifier } from "../sql";
 import { findMappedColumnsNeedingQuotes } from "./exposure-queries";
 import { isEventForwarderManaged } from "./event-forwarder-datasource";
 
@@ -46,6 +47,7 @@ const canHoldJson = (query: WithColumns, column: string) =>
 export function getFeatureUsageReturnedColumn(
   query: WithColumnMapping & WithColumns & Pick<FeatureUsageQuery, "managedBy">,
   role: "environment" | "value",
+  dialect?: Pick<SqlDialect, "unquotedIdentifierFold" | "identifierQuote">,
 ): string | null {
   const mapped =
     role === "environment"
@@ -53,9 +55,15 @@ export function getFeatureUsageReturnedColumn(
       : query.columnMapping?.valueColumn;
   if (mapped) return mapped;
   if (isEventForwarderManaged(query)) return role;
-  return (
-    query.columns?.find((c) => c.column.toLowerCase() === role)?.column ?? null
-  );
+  const stored = query.columns?.find(
+    (c) => c.column.toLowerCase() === role,
+  )?.column;
+  if (!stored) return null;
+  // On a warehouse that folds unquoted names to lowercase, a capital letter
+  // means the user's SQL quoted the name, so it has to be quoted to match
+  return dialect?.unquotedIdentifierFold === "lower" && stored !== role
+    ? quoteIdentifier(stored, dialect.identifierQuote)
+    : stored;
 }
 
 /** Whether the query returns an optional column. */

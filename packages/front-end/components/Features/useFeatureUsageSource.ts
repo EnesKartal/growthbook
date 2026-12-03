@@ -88,7 +88,8 @@ export default function useFeatureUsageSource(
     canFilterEnvironments &&
     !!datasource &&
     !isManagedWarehouse(datasource) &&
-    !datasourceEnvironments.length;
+    // Its own list, before deleted environments are left out
+    !getDataSourceEnvironments(datasource).length;
 
   return {
     projectDataSources,

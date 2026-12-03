@@ -52,7 +52,7 @@ export function getFeatureEvalDiagnosticsQuery(
     ? getFeatureUsageTimestampColumn(featureUsageQuery)
     : "timestamp";
   const returnedEnvironmentColumn = featureUsageQuery
-    ? getFeatureUsageReturnedColumn(featureUsageQuery, "environment")
+    ? getFeatureUsageReturnedColumn(featureUsageQuery, "environment", dialect)
     : "environment";
   const environmentColumn = returnedEnvironmentColumn ?? "environment";
   // A query without an environment column can't be filtered by it
