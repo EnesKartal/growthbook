@@ -1,9 +1,8 @@
 import { subDays } from "date-fns";
 import { format } from "shared/sql";
 import {
-  featureUsageQueryReturnsColumn,
   getActiveFeatureUsageQuery,
-  getFeatureUsageEnvironmentColumn,
+  getFeatureUsageReturnedColumn,
   getFeatureUsageFeatureKeyColumn,
   getFeatureUsageIdentifierJsonField,
   getFeatureUsageTimestampColumn,
@@ -52,15 +51,12 @@ export function getFeatureEvalDiagnosticsQuery(
   const timestampColumn = featureUsageQuery
     ? getFeatureUsageTimestampColumn(featureUsageQuery)
     : "timestamp";
-  const environmentColumn = featureUsageQuery
-    ? getFeatureUsageEnvironmentColumn(featureUsageQuery)
+  const returnedEnvironmentColumn = featureUsageQuery
+    ? getFeatureUsageReturnedColumn(featureUsageQuery, "environment")
     : "environment";
+  const environmentColumn = returnedEnvironmentColumn ?? "environment";
   // A query without an environment column can't be filtered by it
-  const environments =
-    featureUsageQuery &&
-    !featureUsageQueryReturnsColumn(featureUsageQuery, "environment")
-      ? []
-      : params.environments;
+  const environments = returnedEnvironmentColumn ? params.environments : [];
 
   const compiledFeatureEvalQuery = compileSqlTemplate(
     featureEvalQuery,

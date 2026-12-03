@@ -118,12 +118,20 @@ export class FeatureUsageResultModel extends BaseClass {
     }
   }
 
-  /** Deletes a Feature Flag's oldest results past the most recent `keep`. */
-  public async prune(feature: string, keep: number) {
+  /**
+   * Deletes a Feature Flag's results past the most recent `keep`, but only
+   * ones updated before `staleBefore`. A fresh result is never deleted, so
+   * cycling through options can't force its query to run again.
+   */
+  public async prune(feature: string, keep: number, staleBefore: Date) {
     const results = await this._find(
       { feature },
       { sort: { dateUpdated: -1 }, skip: keep, projection: { rows: 0 } },
     );
-    await Promise.all(results.map((r) => this._deleteOne(r)));
+    await Promise.all(
+      results
+        .filter((r) => r.dateUpdated < staleBefore)
+        .map((r) => this._deleteOne(r)),
+    );
   }
 }

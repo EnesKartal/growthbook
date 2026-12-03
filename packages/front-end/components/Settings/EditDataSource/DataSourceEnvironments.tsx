@@ -33,8 +33,11 @@ export function EditDataSourceEnvironmentsModal({
 }) {
   const { apiCall } = useAuth();
   const environments = useEnvironments();
-  const [selected, setSelected] = useState<string[]>(
-    datasource.environments ?? [],
+  // Deleted environments are dropped, or the save would be rejected
+  const [selected, setSelected] = useState<string[]>(() =>
+    (datasource.environments ?? []).filter((id) =>
+      environments.some((e) => e.id === id),
+    ),
   );
 
   return (
@@ -60,7 +63,7 @@ export function EditDataSourceEnvironmentsModal({
         options={environments.map((e) => ({ label: e.id, value: e.id }))}
         onChange={setSelected}
         maxMenuHeight={160}
-        helpText="Select the environments for which this Data Source contains data. Leave empty for all environments."
+        helpText="Leave empty for all environments."
       />
       {/* The menu opens inside the modal body, so it needs room below */}
       <Box height="170px" />
@@ -177,7 +180,11 @@ export function DataSourceEnvironmentsLine({
           onOpenChange={(o) => {
             setOpen(o);
             if (o) {
-              setSelected(current);
+              // Keeps what was checked before an accidental close. Deleted
+              // environments are dropped, or the save would be rejected.
+              setSelected((prev) =>
+                prev.filter((id) => orgEnvironments.some((e) => e.id === id)),
+              );
               setError(null);
             }
           }}

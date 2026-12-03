@@ -170,7 +170,11 @@ export async function getFeatureUsageGraph(
       inFlight.delete(inFlightKey);
       // Not awaited: a failure here shouldn't affect the graph
       context.models.featureUsageResults
-        .prune(feature.id, MAX_RESULTS_PER_FEATURE)
+        .prune(
+          feature.id,
+          MAX_RESULTS_PER_FEATURE,
+          new Date(Date.now() - FEATURE_USAGE_CACHE_MS),
+        )
         .catch((e) => logger.error(e, "Failed to prune feature usage results"));
     });
     inFlight.set(inFlightKey, run);

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import EChartsReact from "echarts-for-react";
+import { PiCheck } from "react-icons/pi";
 import { Box, Flex } from "@radix-ui/themes";
 import { FeatureInterface } from "shared/types/feature";
 import {
@@ -52,8 +53,8 @@ type FeatureUsageResponse = {
 };
 
 const RANGE_LABELS: Record<FeatureUsageRange, string> = {
-  "1d": "Past day",
-  "7d": "Past week",
+  "1d": "Past 24 hours",
+  "7d": "Past 7 days",
   "30d": "Past 30 days",
 };
 
@@ -100,6 +101,16 @@ function getBuckets(
     rangeStart: new Date(result.start),
     rangeEnd: new Date(result.end ?? result.dateUpdated),
   });
+}
+
+// Only rows in the drawn buckets, so the headline matches the bars
+function getTotal(result: NonNullable<FeatureUsageResponse["result"]>) {
+  const keys = new Set(
+    getBuckets(result).map((b) => bucketKey(b, result.bucket)),
+  );
+  return result.rows
+    .filter((r) => keys.has(bucketKey(r.t, result.bucket)))
+    .reduce((sum, r) => sum + r.evaluations, 0);
 }
 
 function getSeries(rows: FeatureUsageResultRow[], bucket: "hour" | "day") {
@@ -358,9 +369,7 @@ export default function EvaluationsGraph({
 
   const result = data?.result ?? null;
   const series = result ? getSeries(result.rows, result.bucket) : [];
-  const total = result
-    ? result.rows.reduce((sum, r) => sum + r.evaluations, 0)
-    : null;
+  const total = result ? getTotal(result) : null;
   const headline = [
     RANGE_LABELS[range],
     ...(total !== null
@@ -377,7 +386,7 @@ export default function EvaluationsGraph({
     <DropdownMenuItem key={label} onClick={pick}>
       <Flex justify="between" gap="3" width="100%">
         <span>{label}</span>
-        {on && <span aria-hidden>✓</span>}
+        {on && <PiCheck aria-hidden />}
       </Flex>
     </DropdownMenuItem>
   );

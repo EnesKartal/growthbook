@@ -14,6 +14,7 @@ import {
 } from "../../src/dialects";
 import {
   featureUsageQueryReturnsColumn,
+  getFeatureUsageReturnedColumn,
   findFeatureUsageColumnsNeedingQuotes,
   getFeatureUsageIdentifierExpression,
   getFeatureUsageIdentifierJsonField,
@@ -321,6 +322,26 @@ describe("featureUsageQueryReturnsColumn", () => {
     expect(featureUsageQueryReturnsColumn({ managedBy: "api" }, "value")).toBe(
       true,
     );
+  });
+});
+
+describe("getFeatureUsageReturnedColumn", () => {
+  it("returns a stored column's name as it was stored", () => {
+    const columns = [{ column: "Value", datatype: "json" as const }];
+    expect(getFeatureUsageReturnedColumn({ columns }, "value")).toBe("Value");
+  });
+
+  it("returns the mapped column", () => {
+    expect(
+      getFeatureUsageReturnedColumn(
+        { columnMapping: { valueColumn: "val" }, columns: [] },
+        "value",
+      ),
+    ).toBe("val");
+  });
+
+  it("is null when the query doesn't return the column", () => {
+    expect(getFeatureUsageReturnedColumn({ columns: [] }, "value")).toBeNull();
   });
 });
 

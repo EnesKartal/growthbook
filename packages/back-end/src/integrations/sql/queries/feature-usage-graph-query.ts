@@ -1,12 +1,10 @@
 import { format } from "shared/sql";
 import {
-  featureUsageQueryReturnsColumn,
   getActiveFeatureUsageQuery,
   getFeatureUsageColumnType,
-  getFeatureUsageEnvironmentColumn,
   getFeatureUsageFeatureKeyColumn,
+  getFeatureUsageReturnedColumn,
   getFeatureUsageTimestampColumn,
-  getFeatureUsageValueColumn,
 } from "shared/util";
 import type { DataSourceInterface } from "shared/types/datasource";
 import type { SqlDialect } from "shared/types/sql";
@@ -52,7 +50,11 @@ function getCountsSql(
   const filtered = `__filtered AS (
       SELECT
         ${t} AS t,
-        ${source.valueExpr ?? `'${FEATURE_USAGE_ALL_VALUES}'`} AS v
+        ${
+          // Typed, since Redshift can't group by an untyped literal from a CTE
+          source.valueExpr ??
+          dialect.castToString(`'${FEATURE_USAGE_ALL_VALUES}'`)
+        } AS v
       FROM __source
       WHERE ${source.featureKeyColumn} = '${dialect.escapeStringLiteral(params.feature)}'
         AND ${source.timestampColumn} >= ${dialect.toTimestamp(params.start)}
@@ -110,15 +112,18 @@ export function getFeatureUsageGraphQuery(
   if (!featureUsageQuery) {
     throw new Error("This Data Source has no feature usage query.");
   }
-  const rawValueColumn = getFeatureUsageValueColumn(featureUsageQuery);
-  const valueType = getFeatureUsageColumnType(
+  const rawValueColumn = getFeatureUsageReturnedColumn(
     featureUsageQuery,
-    rawValueColumn,
+    "value",
   );
-  // Grouped as text, like Product Analytics' dimensions. Most warehouses can't
-  // group by JSON, and an unknown type is left as is. Booleans stay as is so
-  // drivers return true and false rather than 1 and 0.
-  const valueExpr = !featureUsageQueryReturnsColumn(featureUsageQuery, "value")
+  const environmentColumn = getFeatureUsageReturnedColumn(
+    featureUsageQuery,
+    "environment",
+  );
+  const valueType = rawValueColumn
+    ? getFeatureUsageColumnType(featureUsageQuery, rawValueColumn)
+    : undefined;
+  const valueExpr = !rawValueColumn
     ? null
     : valueType === "json" && dialect.jsonToString
       ? dialect.jsonToString(rawValueColumn)
@@ -140,13 +145,8 @@ export function getFeatureUsageGraphQuery(
         timestampColumn: getFeatureUsageTimestampColumn(featureUsageQuery),
         featureKeyColumn: getFeatureUsageFeatureKeyColumn(featureUsageQuery),
         valueExpr,
-        environmentColumn: getFeatureUsageEnvironmentColumn(featureUsageQuery),
-        environments: featureUsageQueryReturnsColumn(
-          featureUsageQuery,
-          "environment",
-        )
-          ? params.environments
-          : [],
+        environmentColumn: environmentColumn ?? "environment",
+        environments: environmentColumn ? params.environments : [],
       },
       params,
     )}`,

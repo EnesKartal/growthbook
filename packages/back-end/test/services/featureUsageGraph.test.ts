@@ -112,6 +112,29 @@ describe("getFeatureUsageGraphQuery", () => {
     expect(sql).not.toMatch(/\{\{startDate\}\}/);
   });
 
+  it("reads a stored column by the name it was stored with", () => {
+    const upperSql = getFeatureUsageGraphQuery(
+      bigQueryDialect,
+      bigQueryDatasource({
+        queries: {
+          featureUsage: [
+            {
+              id: "fuq",
+              query: "SELECT * FROM evals",
+              columns: [
+                { column: "Value", datatype: "json" },
+                { column: "Environment", datatype: "string" },
+              ],
+            },
+          ],
+        },
+      }),
+      { feature: "f", environments: ["production"], ...range, bucket: "day" },
+    );
+    expect(upperSql).toMatch(/TO_JSON_STRING\(Value\) AS v\b/);
+    expect(upperSql).toMatch(/Environment IN \('production'\)/);
+  });
+
   it("casts a non-string value column to text", () => {
     const numberSql = getFeatureUsageGraphQuery(
       bigQueryDialect,
@@ -226,8 +249,11 @@ describe("getFeatureUsageGraphQuery without optional columns", () => {
   );
 
   it("counts every evaluation as one series", () => {
-    expect(sql).toMatch(/'All evaluations' AS v\b/);
     expect(sql).not.toMatch(/__topValues/);
+  });
+
+  it("types the placeholder value, so Redshift can group by it", () => {
+    expect(sql).toMatch(/cast\('All evaluations' as string\) AS v\b/i);
   });
 
   it("ignores the environment filter", () => {
@@ -249,7 +275,7 @@ describe("getFeatureUsageGraphQuery without optional columns", () => {
         bucket: "day",
       },
     );
-    expect(legacySql).toMatch(/'All evaluations' AS v\b/);
+    expect(legacySql).toMatch(/'All evaluations' as string\) AS v\b/i);
     expect(legacySql).not.toMatch(/\bIN\s*\(/);
   });
 });

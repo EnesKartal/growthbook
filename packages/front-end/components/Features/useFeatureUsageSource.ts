@@ -63,21 +63,26 @@ export default function useFeatureUsageSource(
     (isManagedWarehouse(datasource) ||
       (!!activeQuery &&
         featureUsageQueryReturnsColumn(activeQuery, "environment")));
+  // Deleted environments are left out, since the server rejects them
+  const datasourceEnvironments = datasource
+    ? getDataSourceEnvironments(datasource).filter((id) =>
+        orgEnvironments.some((e) => e.id === id),
+      )
+    : [];
+  const environmentOptions = datasourceEnvironments.length
+    ? datasourceEnvironments
+    : orgEnvironments.map((e) => e.id);
   const environments =
     datasource && canFilterEnvironments
-      ? (selectedEnvironments[datasource.id] ?? [])
+      ? (selectedEnvironments[datasource.id] ?? []).filter((id) =>
+          environmentOptions.includes(id),
+        )
       : [];
   const setEnvironments = (envs: string[]) => {
     if (!datasource) return;
     setSelectedEnvironments({ ...selectedEnvironments, [datasource.id]: envs });
   };
 
-  const datasourceEnvironments = datasource
-    ? getDataSourceEnvironments(datasource)
-    : [];
-  const environmentOptions = datasourceEnvironments.length
-    ? datasourceEnvironments
-    : orgEnvironments.map((e) => e.id);
   // The Managed Warehouse holds every environment, so it needs no list
   const missingEnvironments =
     canFilterEnvironments &&

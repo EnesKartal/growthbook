@@ -2,7 +2,7 @@ import { Box, Flex } from "@radix-ui/themes";
 import { Select, SelectItem } from "@/ui/Select";
 import MultiSelectField from "@/ui/MultiSelectField";
 import Link from "@/ui/Link";
-import Text from "@/ui/Text";
+import Callout from "@/ui/Callout";
 import useOrgSettings from "@/hooks/useOrgSettings";
 import useFeatureUsageSource from "./useFeatureUsageSource";
 
@@ -65,10 +65,17 @@ export default function FeatureUsageSourcePickers({
         )}
       </Flex>
       {missingEnvironments && (
-        <Text as="p" size="sm" color="text-mid" mt="1">
-          {datasource.name} has no environments set.{" "}
-          <Link href={`/datasources/${datasource.id}`}>Set environments</Link>
-        </Text>
+        <Callout
+          status="info"
+          size="sm"
+          mt="2"
+          action={
+            <Link href={`/datasources/${datasource.id}`}>Set environments</Link>
+          }
+        >
+          {datasource.name} has no environments set, so every environment is
+          offered.
+        </Callout>
       )}
     </Box>
   );
