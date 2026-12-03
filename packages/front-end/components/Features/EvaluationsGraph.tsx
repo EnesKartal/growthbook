@@ -230,7 +230,8 @@ function EvaluationsChart({
           data: keys.map((k) => s.counts.get(k) ?? 0),
         })),
       }}
-      className={styles.chart}
+      // echarts-for-react sets an inline 300px height, which a class can't override
+      style={{ width: "100%", height: 100 }}
     />
   );
 }
