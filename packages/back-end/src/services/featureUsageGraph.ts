@@ -135,6 +135,8 @@ export async function getFeatureUsageGraph(
     key.datasource,
     [...key.environments].sort(),
     key.range,
+    // A run started before the query was edited isn't joined
+    queryHash,
   ]);
   let run = inFlight.get(inFlightKey);
   if (!run) {

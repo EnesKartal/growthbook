@@ -196,7 +196,11 @@ export function DataSourceEnvironmentsLine({
               setError(null);
             }
           }}
-          trigger={<Link size="sm">Edit</Link>}
+          trigger={
+            <Link size="sm" aria-label="Edit environments">
+              Edit
+            </Link>
+          }
           content={
             <Flex direction="column" gap="2" minWidth="220px">
               <Heading as="h4" size="xs" mb="0">

@@ -54,6 +54,7 @@ import {
   getFeaturePageDefaultVersion,
   naiveFlattenV1Rules,
   evalDeterministicPrereqValue,
+  getDataSourceEnvironments,
   isFeatureUsageDataSource,
 } from "shared/util";
 import {
@@ -6331,11 +6332,19 @@ export async function getFeatureUsage(
     );
   }
 
-  // Each set of environments is its own saved result, so only real ones count
+  // Each set of environments is its own saved result, so only the ones the
+  // picker offers count: the Data Source's own, or every environment when it
+  // lists none
   const environments = [
     ...new Set((query.environments ?? "").split(",").filter(Boolean)),
   ].sort();
-  const known = new Set(getEnvironmentIdsFromOrg(context.org));
+  const orgEnvironments = getEnvironmentIdsFromOrg(context.org);
+  const datasourceEnvironments = getDataSourceEnvironments(datasource).filter(
+    (e) => orgEnvironments.includes(e),
+  );
+  const known = new Set(
+    datasourceEnvironments.length ? datasourceEnvironments : orgEnvironments,
+  );
   const unknown = environments.filter((e) => !known.has(e));
   if (unknown.length) {
     throw new BadRequestError(`Unknown environments: ${unknown.join(", ")}.`);
