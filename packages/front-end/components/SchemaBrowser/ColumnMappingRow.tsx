@@ -118,6 +118,8 @@ export default function ColumnMappingRow({
 }) {
   const [adding, setAdding] = useState(false);
   const [typing, setTyping] = useState(false);
+  // Set when the user leaves the text field for the picker, so focus follows
+  const [backToPicker, setBackToPicker] = useState(false);
   // A value being typed is only flagged once the user leaves the field
   const [touched, setTouched] = useState(false);
   const selected = validColumn(options, value);
@@ -165,6 +167,7 @@ export default function ColumnMappingRow({
                         aria-label={`Select a column for ${label}`}
                         onClick={() => {
                           setTyping(false);
+                          setBackToPicker(true);
                           setTouched(false);
                           setValue("");
                         }}
@@ -178,7 +181,7 @@ export default function ColumnMappingRow({
                     size="sm"
                     mb="0"
                     aria-label={label}
-                    autoFocus={adding}
+                    autoFocus={adding || backToPicker}
                     value={selected || undefined}
                     setValue={(v) => {
                       if (customValue && v === CUSTOM_VALUE) {
