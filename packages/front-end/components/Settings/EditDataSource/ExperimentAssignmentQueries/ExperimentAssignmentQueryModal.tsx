@@ -53,8 +53,7 @@ import usePermissionsUtil from "@/hooks/usePermissionsUtils";
 import Callout from "@/ui/Callout";
 import TextField from "@/ui/TextField";
 import MultiSelectField from "@/ui/MultiSelectField";
-
-const BODY_HEIGHT = "calc(93vh - 200px)";
+import styles from "@/components/Settings/EditDataSource/QueryModal.module.scss";
 
 const getExposureQueryColumnMappingError = (
   columns: DetectedColumn[],
@@ -525,11 +524,7 @@ export const ExperimentAssignmentQueryModal = ({
       >
         <Box
           p="2"
-          style={
-            mode === "sql"
-              ? { height: BODY_HEIGHT }
-              : { maxHeight: BODY_HEIGHT, overflowY: "auto" }
-          }
+          className={mode === "sql" ? styles.sqlBody : styles.scrollBody}
         >
           <SourceStep
             key={mode}
@@ -555,11 +550,7 @@ export const ExperimentAssignmentQueryModal = ({
       </Page>
 
       <Page display="Configure">
-        <Box
-          px="4"
-          py="2"
-          style={{ maxHeight: BODY_HEIGHT, overflowY: "auto" }}
-        >
+        <Box px="4" py="2" className={styles.scrollBody}>
           <Flex direction="column" gap="3">
             <SourceSummary
               table={mode === "table" ? (selectedTable?.path ?? null) : null}

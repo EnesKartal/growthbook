@@ -55,7 +55,7 @@ import Callout from "@/ui/Callout";
 import Link from "@/ui/Link";
 import Text from "@/ui/Text";
 import { IDENTIFIER_TYPES_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
-import styles from "./FeatureEvaluationQueryModal.module.scss";
+import styles from "@/components/Settings/EditDataSource/QueryModal.module.scss";
 
 // Text columns with these names usually hold the SDK's attributes as JSON
 const ATTRIBUTE_COLUMN_NAMES = [
@@ -755,7 +755,7 @@ export const FeatureEvaluationQueryModal = ({
                   key={idType}
                   label={idType}
                   kind="identifier"
-                  tooltip="Lets you filter evaluations by user and chart metrics for users who got the Feature Flag."
+                  tooltip="Lets you filter evaluations by user and chart metrics for users who got the Feature Flag"
                   value={userIdColumns[idType] || ""}
                   options={identifierOptions}
                   setValue={(v) =>

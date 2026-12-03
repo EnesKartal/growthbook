@@ -78,9 +78,11 @@ export function ColumnKindIcon({
   kind: keyof typeof KIND_ICONS;
   tooltip?: string;
 }) {
+  const content = tooltip ?? KIND_ICONS[kind].tooltip;
   return (
-    <Tooltip content={tooltip ?? KIND_ICONS[kind].tooltip} side="left">
-      <Flex as="span" flexShrink="0">
+    <Tooltip content={content} side="left">
+      {/* Focusable, so keyboard users can read the tooltip */}
+      <Flex as="span" flexShrink="0" tabIndex={0} aria-label={content}>
         {KIND_ICONS[kind].icon}
       </Flex>
     </Tooltip>
