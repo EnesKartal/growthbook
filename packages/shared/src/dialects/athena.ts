@@ -28,7 +28,6 @@ export const athenaDialect: SqlDialect = {
     return isNumeric ? athenaDialect.castToFloat(raw) : raw;
   },
   jsonArray: trinoJsonArray,
-  jsonToString: (col: string) => `json_format(CAST(${col} AS JSON))`,
   hasCountDistinctHLL: () => true,
   hllAggregate: (col: string) => `APPROX_SET(${col})`,
   hllReaggregate: (col: string) => `MERGE(${col})`,

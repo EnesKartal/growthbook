@@ -52,7 +52,7 @@ function getCountsSql(
   const filtered = `__filtered AS (
       SELECT
         ${t} AS t,
-        ${source.valueExpr ?? `'${FEATURE_USAGE_ALL_VALUES}'`} AS value
+        ${source.valueExpr ?? `'${FEATURE_USAGE_ALL_VALUES}'`} AS v
       FROM __source
       WHERE ${source.featureKeyColumn} = '${dialect.escapeStringLiteral(params.feature)}'
         AND ${source.timestampColumn} >= ${dialect.toTimestamp(params.start)}
@@ -64,34 +64,38 @@ function getCountsSql(
         ${source.sql}
       ),
       ${filtered}
-      SELECT t, value, 0 AS is_other, COUNT(*) AS evaluations
+      SELECT t, v AS value, 0 AS is_other, COUNT(*) AS evaluations
       FROM __filtered
-      GROUP BY t, value`;
+      GROUP BY t, v`;
   }
 
-  const isTop = `value IN (SELECT value FROM __topValues)`;
+  // Named `v` until the end: ClickHouse would read `value` inside the CASE
+  // as the output alias instead of the column. The CASEs are in their own CTE
+  // because SQL Server can't group by an expression with a subquery.
+  const isTop = `v IN (SELECT v FROM __topValues)`;
   return `WITH __source AS (
       ${source.sql}
     ),
     ${filtered},
     __valueTotals AS (
-      SELECT value, COUNT(*) AS evaluations
+      SELECT v, COUNT(*) AS evaluations
       FROM __filtered
-      GROUP BY value
+      GROUP BY v
     ),
     __topValues AS (
       ${dialect.selectStarLimit("__valueTotals", FEATURE_USAGE_MAX_VALUES, "ORDER BY evaluations DESC")}
+    ),
+    __bucketed AS (
+      SELECT
+        t,
+        CASE WHEN ${isTop} THEN v ELSE NULL END AS value,
+        -- NULL never matches IN, so it's kept as its own value
+        CASE WHEN v IS NULL OR ${isTop} THEN 0 ELSE 1 END AS is_other
+      FROM __filtered
     )
-    SELECT
-      t,
-      CASE WHEN ${isTop} THEN value ELSE NULL END AS value,
-      CASE WHEN ${isTop} THEN 0 ELSE 1 END AS is_other,
-      COUNT(*) AS evaluations
-    FROM __filtered
-    GROUP BY
-      t,
-      CASE WHEN ${isTop} THEN value ELSE NULL END,
-      CASE WHEN ${isTop} THEN 0 ELSE 1 END`;
+    SELECT t, value, is_other, COUNT(*) AS evaluations
+    FROM __bucketed
+    GROUP BY t, value, is_other`;
 }
 
 /** Evaluations of one Feature Flag, counted by value per hour or day. */
@@ -112,12 +116,13 @@ export function getFeatureUsageGraphQuery(
     rawValueColumn,
   );
   // Grouped as text, like Product Analytics' dimensions. Most warehouses can't
-  // group by JSON, and an unknown type is left as is.
+  // group by JSON, and an unknown type is left as is. Booleans stay as is so
+  // drivers return true and false rather than 1 and 0.
   const valueExpr = !featureUsageQueryReturnsColumn(featureUsageQuery, "value")
     ? null
     : valueType === "json" && dialect.jsonToString
       ? dialect.jsonToString(rawValueColumn)
-      : valueType && valueType !== "string"
+      : valueType && valueType !== "string" && valueType !== "boolean"
         ? dialect.castToString(rawValueColumn)
         : rawValueColumn;
 

@@ -17,6 +17,7 @@ import {
 import { getSourceIntegrationObject } from "back-end/src/services/datasource";
 import { FEATURE_USAGE_CACHE_MINUTES } from "back-end/src/util/secrets";
 import { ReqContext } from "back-end/types/request";
+import { logger } from "back-end/src/util/logger";
 
 // Any viewer runs the query when the saved result is older than the cache
 // time. It returns only counts by value, and the cache keeps warehouse load to
@@ -148,18 +149,13 @@ export async function getFeatureUsageGraph(
           bucket,
         });
         const rows = await runQuery(sql);
-        const result = await context.models.featureUsageResults.save(key, {
+        return await context.models.featureUsageResults.save(key, {
           bucket,
           start,
           end,
           queryHash,
           rows,
         });
-        await context.models.featureUsageResults.prune(
-          feature.id,
-          MAX_RESULTS_PER_FEATURE,
-        );
-        return result;
       } catch (e) {
         // Saved too, so a failing query isn't rerun on every view
         return context.models.featureUsageResults.save(key, {
@@ -170,7 +166,13 @@ export async function getFeatureUsageGraph(
           error: formatQueryExecutionErrorForApi(e),
         });
       }
-    })().finally(() => inFlight.delete(inFlightKey));
+    })().finally(() => {
+      inFlight.delete(inFlightKey);
+      // Not awaited: a failure here shouldn't affect the graph
+      context.models.featureUsageResults
+        .prune(feature.id, MAX_RESULTS_PER_FEATURE)
+        .catch((e) => logger.error(e, "Failed to prune feature usage results"));
+    });
     inFlight.set(inFlightKey, run);
   }
   const result = await run;

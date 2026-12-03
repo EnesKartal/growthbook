@@ -92,7 +92,7 @@ describe("getFeatureUsageGraphQuery", () => {
 
   it("counts by the mapped value column per bucket", () => {
     expect(sql).toMatch(/COUNT\(\*\) AS evaluations/);
-    expect(sql).toMatch(/val AS value/);
+    expect(sql).toMatch(/val AS v\b/);
   });
 
   it("keeps the most common values and marks the rest as other", () => {
@@ -133,7 +133,7 @@ describe("getFeatureUsageGraphQuery", () => {
       }),
       { feature: "f", environments: [], ...range, bucket: "day" },
     );
-    expect(numberSql).toMatch(/cast\(val as string\) AS value/i);
+    expect(numberSql).toMatch(/cast\(val as string\) AS v\b/i);
   });
 
   it("limits top values with the dialect's own syntax", () => {
@@ -168,7 +168,7 @@ describe("getFeatureUsageGraphQuery", () => {
       }),
       { feature: "f", environments: [], ...range, bucket: "day" },
     );
-    expect(jsonSql).toMatch(/TO_JSON_STRING\(val\) AS value/);
+    expect(jsonSql).toMatch(/TO_JSON_STRING\(val\) AS v\b/);
   });
 
   it("fails without a feature usage query", () => {
@@ -226,7 +226,7 @@ describe("getFeatureUsageGraphQuery without optional columns", () => {
   );
 
   it("counts every evaluation as one series", () => {
-    expect(sql).toMatch(/'All evaluations' AS value/);
+    expect(sql).toMatch(/'All evaluations' AS v\b/);
     expect(sql).not.toMatch(/__topValues/);
   });
 
@@ -249,7 +249,7 @@ describe("getFeatureUsageGraphQuery without optional columns", () => {
         bucket: "day",
       },
     );
-    expect(legacySql).toMatch(/'All evaluations' AS value/);
+    expect(legacySql).toMatch(/'All evaluations' AS v\b/);
     expect(legacySql).not.toMatch(/\bIN\s*\(/);
   });
 });
