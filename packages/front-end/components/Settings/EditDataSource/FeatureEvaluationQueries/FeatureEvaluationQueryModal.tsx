@@ -9,6 +9,7 @@ import {
   getFeatureUsageEnvironmentColumn,
   getFeatureUsageFeatureKeyColumn,
   getFeatureUsageIdentifierColumn,
+  getFeatureUsageIdentifierJsonField,
   getFeatureUsageJsonFieldError,
   getFeatureUsageRevisionColumn,
   getFeatureUsageRuleIdColumn,
@@ -55,8 +56,7 @@ import Link from "@/ui/Link";
 import Text from "@/ui/Text";
 import { IDENTIFIER_TYPES_ANCHOR_ID } from "@/components/Settings/EditDataSource/anchorIds";
 import { DataSourceEnvironmentsLine } from "@/components/Settings/EditDataSource/DataSourceEnvironments";
-
-const BODY_HEIGHT = "calc(93vh - 200px)";
+import styles from "./FeatureEvaluationQueryModal.module.scss";
 
 // Text columns with these names usually hold the SDK's attributes as JSON
 const ATTRIBUTE_COLUMN_NAMES = [
@@ -232,8 +232,8 @@ function getSavedColumns(query: FeatureUsageQuery): DetectedColumn[] {
     ),
     ...(query.userIdTypes ?? []).map(
       (type) =>
-        splitFeatureUsageJsonField(getFeatureUsageIdentifierColumn(query, type))
-          ?.root ?? getFeatureUsageIdentifierColumn(query, type),
+        getFeatureUsageIdentifierJsonField(query, type)?.root ??
+        getFeatureUsageIdentifierColumn(query, type),
     ),
   ]);
   return [...known].map((column) => ({
@@ -241,6 +241,11 @@ function getSavedColumns(query: FeatureUsageQuery): DetectedColumn[] {
     datatype: column === timestamp ? "date" : "",
   }));
 }
+
+// A dotted value is a JSON field, unless it's the type's own name: an Event
+// Forwarder can name a type after an attribute like "user.id"
+const isJsonField = (type: string, column: string) =>
+  column !== type && column.includes(".");
 
 export const FeatureEvaluationQueryModal = ({
   featureUsageQuery,
@@ -335,7 +340,8 @@ export const FeatureEvaluationQueryModal = ({
       // rematchUserIdColumns only keeps fields of JSON-typed columns; a field
       // of a text column holding JSON survives too
       const keptFields = Object.fromEntries(
-        Object.entries(prev).filter(([, column]) => {
+        Object.entries(prev).filter(([type, column]) => {
+          if (!isJsonField(type, column)) return false;
           const parts = splitFeatureUsageJsonField(column);
           return parts && cols.some((c) => isJsonRoot(c, parts.root));
         }),
@@ -422,7 +428,7 @@ export const FeatureEvaluationQueryModal = ({
       const value = userIdColumns[t] || "";
       if (!value) return [t, null];
       // JSON fields are checked even when suggested
-      if (value.includes(".")) {
+      if (isJsonField(t, value)) {
         return [
           t,
           getFeatureUsageJsonFieldError({
@@ -543,7 +549,7 @@ export const FeatureEvaluationQueryModal = ({
           return {
             role: t,
             column:
-              column === savedIdColumns[t] && !column.includes(".")
+              column === savedIdColumns[t] && !isJsonField(t, column)
                 ? column
                 : "",
           };
@@ -668,11 +674,7 @@ export const FeatureEvaluationQueryModal = ({
       >
         <Box
           p="2"
-          style={
-            mode === "sql"
-              ? { height: BODY_HEIGHT }
-              : { maxHeight: BODY_HEIGHT, overflowY: "auto" }
-          }
+          className={mode === "sql" ? styles.sqlBody : styles.scrollBody}
         >
           <SourceStep
             key={mode}
@@ -704,11 +706,7 @@ export const FeatureEvaluationQueryModal = ({
       </Page>
 
       <Page display="Configure" enabled={!isStandardTable}>
-        <Box
-          px="4"
-          py="2"
-          style={{ maxHeight: BODY_HEIGHT, overflowY: "auto" }}
-        >
+        <Box px="4" py="2" className={styles.scrollBody}>
           <Flex direction="column" gap="3">
             <SourceSummary
               table={mode === "table" ? (selectedTable?.path ?? null) : null}

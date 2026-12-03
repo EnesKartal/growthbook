@@ -328,15 +328,14 @@ export function buildEventForwarderFeatureUsageQuerySql({
   pairs?: EventForwarderUserIdTypePair[];
   attributeSchema?: SDKAttributeSchema;
 }): string {
-  // Snowflake reads an unquoted alias in any case, so only a name it can't
-  // read unquoted, like "user-id", is quoted
+  // Always quoted on Snowflake, since reserved words like "order" can't be
+  // unquoted aliases. Uppercasing a-z matches how Snowflake stores unquoted
+  // names; results are lowercased when read.
   const quoteAlias =
     sinkType === "bigquery" || sinkType === "databricks"
       ? quoteBigQueryIdentifier
       : (alias: string) =>
-          /^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)
-            ? alias
-            : `"${alias.replace(/"/g, '""')}"`;
+          `"${alias.replace(/[a-z]+/g, (m) => m.toUpperCase()).replace(/"/g, '""')}"`;
   // Like the assignment queries: each identifier is read from `attributes`
   const identifierCols = pairs
     .map(

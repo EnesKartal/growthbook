@@ -5,9 +5,8 @@ import {
   getActiveFeatureUsageQuery,
   getFeatureUsageEnvironmentColumn,
   getFeatureUsageFeatureKeyColumn,
-  getFeatureUsageIdentifierColumn,
+  getFeatureUsageIdentifierJsonField,
   getFeatureUsageTimestampColumn,
-  splitFeatureUsageJsonField,
 } from "shared/util";
 import type {
   DataSourceInterface,
@@ -119,8 +118,9 @@ export function shapeFeatureEvalDiagnosticsRows(
     : "feature_key";
   const jsonIdentifiers = featureUsageQuery
     ? (featureUsageQuery.userIdTypes ?? []).flatMap((type) => {
-        const parts = splitFeatureUsageJsonField(
-          getFeatureUsageIdentifierColumn(featureUsageQuery, type),
+        const parts = getFeatureUsageIdentifierJsonField(
+          featureUsageQuery,
+          type,
         );
         return parts ? [{ type, ...parts }] : [];
       })

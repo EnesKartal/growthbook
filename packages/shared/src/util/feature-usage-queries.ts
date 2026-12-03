@@ -126,6 +126,21 @@ export function getFeatureUsageIdentifierColumn(
 }
 
 /**
+ * The JSON field an identifier type is mapped to, if any. A dot in an
+ * unmapped type's own name, like an Event Forwarder's `user.id`, is part of
+ * the column name, not a JSON path.
+ */
+export function getFeatureUsageIdentifierJsonField(
+  query: WithColumnMapping,
+  identifierType: string,
+): { root: string; field: string } | null {
+  const mapped = query.columnMapping?.userIdColumns?.[identifierType];
+  return mapped && mapped !== identifierType
+    ? splitFeatureUsageJsonField(mapped)
+    : null;
+}
+
+/**
  * Columns a saved query must return: the required ones, every column it maps,
  * and one per identifier type it declares.
  */
@@ -146,8 +161,10 @@ export function getFeatureUsageRequiredColumns(
         mapping.revisionColumn,
         mapping.attributesColumn,
       ].filter((c): c is string => !!c),
-      ...(query.userIdTypes ?? []).map((type) =>
-        getRootColumn(getFeatureUsageIdentifierColumn(query, type)),
+      ...(query.userIdTypes ?? []).map(
+        (type) =>
+          getFeatureUsageIdentifierJsonField(query, type)?.root ??
+          getFeatureUsageIdentifierColumn(query, type),
       ),
     ]),
   ];
@@ -187,7 +204,8 @@ export function getFeatureUsageJsonFieldError(
   for (const [type, column] of Object.entries(
     query.columnMapping?.userIdColumns ?? {},
   )) {
-    if (!column.includes(".")) continue;
+    // Mapped to its own name, a dotted type is a column, not a JSON field
+    if (!column.includes(".") || column === type) continue;
     const parts = splitFeatureUsageJsonField(column);
     if (!parts) {
       return `The ${type} identifier "${column}" goes more than one level into a JSON column. Only one level, like "attributes.${type}", is supported.`;
@@ -214,9 +232,7 @@ export function getFeatureUsageIdentifierExpression(
 ): string {
   const column = getFeatureUsageIdentifierColumn(query, identifierType);
   const prefix = alias ? `${alias}.` : "";
-  // A dotted name is always a JSON field: real column names with dots are
-  // rejected on save because they'd need quoting
-  const parts = splitFeatureUsageJsonField(column);
+  const parts = getFeatureUsageIdentifierJsonField(query, identifierType);
   if (parts) {
     return dialect.jsonExtract(`${prefix}${parts.root}`, parts.field, false);
   }

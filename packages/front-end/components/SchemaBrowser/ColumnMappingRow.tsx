@@ -160,6 +160,7 @@ export default function ColumnMappingRow({
                     error={(!typing || touched) && error ? error : undefined}
                     append={
                       <Link
+                        aria-label={`Select a column for ${label}`}
                         onClick={() => {
                           setTyping(false);
                           setTouched(false);
